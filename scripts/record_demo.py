@@ -229,7 +229,7 @@ class Recorder:
         locator: Locator,
         duration: float = 0.22,
         settle: float = 0.14,
-        pause_after: float = 0.25,
+        pause_after: float = 0.22,
     ) -> None:
         """Наводит курсор, выдерживает паузу, нажимает с естественным удержанием 70 мс."""
         self.hover(locator, duration, settle)
@@ -243,12 +243,12 @@ class Recorder:
         self,
         locator: Locator,
         text: str,
-        delay: float = 32,
-        pause_after: float = 0.25,
+        delay: float = 30,
+        pause_after: float = 0.22,
     ) -> None:
         """Ставит каретку кликом, выдерживает паузу и набирает текст посимвольно."""
         self.click(locator, settle=0.14, pause_after=0.0)
-        self.page.wait_for_timeout(140)
+        self.page.wait_for_timeout(120)
         self.page.keyboard.press("ControlOrMeta+a")
         self.page.keyboard.type(text, delay=delay)
         if pause_after > 0:
@@ -359,66 +359,83 @@ def main() -> None:
             match = re.search(r"#(\d+)", result_heading.inner_text())
             if match:
                 created_campaign_id = int(match.group(1))
-            rec.pause(0.9)
+            rec.pause(0.6)
 
             rec.click(
                 page.get_by_role("button", name="Настроить кампанию"),
-                settle=0.16,
-                pause_after=0.3,
+                settle=0.14,
+                pause_after=0.25,
             )
 
             # 3. Редактор кампании: ждём загрузки потоков (Flow 1 + Flow 2)
             page.get_by_text("Stream: Офферы").wait_for(timeout=20000)
-            rec.pause(0.7)
+            rec.pause(0.5)
 
             # Добавляем 2 оффера (100% → 50/50 → 34/33/33) со спокойными паузами
             add_input = page.locator('input[aria-label="Поиск оффера для добавления в поток"]')
             add_btn = page.get_by_role("button", name="ADD", exact=True)
             for offer_code in ("18002", "18003"):
-                rec.type_text(add_input, offer_code, delay=32, pause_after=0.25)
+                rec.type_text(add_input, offer_code, delay=30, pause_after=0.2)
                 item = page.locator(".autocomplete-list .autocomplete-item").first
                 item.wait_for(timeout=5000)
-                rec.click(item, settle=0.14, pause_after=0.2)
-                rec.click(add_btn, settle=0.14, pause_after=0.45)
+                rec.click(item, settle=0.12, pause_after=0.18)
+                rec.click(add_btn, settle=0.12, pause_after=0.3)
 
             # Ввод Share 25% + явный клик по Pin → пересчёт 38% / 37% / 25%
             share_inputs = page.locator("input.share-input:not(:disabled)")
-            rec.type_text(share_inputs.nth(2), "25", delay=40, pause_after=0.35)
+            rec.type_text(share_inputs.nth(2), "25", delay=35, pause_after=0.25)
             rec.click(
                 page.locator("button.pin-btn:not(:disabled)").nth(2),
-                settle=0.14,
-                pause_after=0.7,
+                settle=0.12,
+                pause_after=0.5,
             )
 
             # PUSH TO KT (38% / 37% / 25%) и пауза на результате
             rec.click(
                 page.get_by_role("button", name="PUSH TO KT"),
-                settle=0.16,
+                settle=0.14,
                 pause_after=0.15,
             )
             page.get_by_text("Изменения сохранены в Keitaro").wait_for(timeout=20000)
-            rec.pause(0.8)
+            rec.pause(0.55)
 
             # REMOVE (0% / removed / BRING BACK) и откат через CANCEL
             rec.click(
                 page.get_by_role("button", name="REMOVE", exact=True).nth(2),
-                settle=0.14,
-                pause_after=0.7,
+                settle=0.12,
+                pause_after=0.5,
             )
             rec.click(
                 page.get_by_role("button", name="CANCEL", exact=True),
-                settle=0.16,
-                pause_after=0.6,
+                settle=0.14,
+                pause_after=0.4,
             )
 
-            # 4. Переключение на вкладку Журнал операций
+            # 4. Вкладка «Массовые»: предпросмотр замены оффера
+            rec.click(
+                page.locator("nav.nav-tabs button", has_text="Массовые"),
+                settle=0.14,
+                pause_after=0.35,
+            )
+            page.get_by_text("Bulk Create (пакетное создание)").wait_for(timeout=10000)
+            rec.click(
+                page.get_by_role("button", name="Предпросмотр"),
+                settle=0.14,
+                pause_after=0.15,
+            )
+            page.locator(".data-table tbody tr").first.wait_for(timeout=15000)
+            rec.pause(0.45)
+
+            # 5. Переключение на вкладку Журнал операций
             rec.click(
                 page.locator("nav.nav-tabs button", has_text="Журнал"),
-                settle=0.16,
-                pause_after=0.25,
+                settle=0.14,
+                pause_after=0.2,
             )
             page.locator(".data-table tbody tr").first.wait_for(timeout=10000)
-            rec.pause(1.0)
+            rec.pause(0.35)
+            rec._wheel_by(420, step=24, wait=16)
+            rec.pause(0.65)
 
             video = page.video
             context.close()
