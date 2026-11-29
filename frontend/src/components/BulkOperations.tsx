@@ -7,8 +7,6 @@ import type {
   MetaResponse,
 } from "../types";
 import { BulkCleanupTab } from "./bulk/BulkCleanupTab";
-import { BulkCloneTab } from "./bulk/BulkCloneTab";
-import { BulkCreateTab } from "./bulk/BulkCreateTab";
 import { BulkDiffTab } from "./bulk/BulkDiffTab";
 import { BulkDomainSwapTab } from "./bulk/BulkDomainSwapTab";
 import { BulkOfferInspectorTab } from "./bulk/BulkOfferInspectorTab";
@@ -16,27 +14,23 @@ import { BulkOfferReplaceTab } from "./bulk/BulkOfferReplaceTab";
 import { BulkStateTab } from "./bulk/BulkStateTab";
 import { BulkStreamUpdateTab } from "./bulk/BulkStreamUpdateTab";
 
-type BulkTab =
-  | "create"
-  | "clone"
+type OperationsTab =
   | "replace"
   | "state"
   | "domain"
-  | "diff"
   | "stream_update"
+  | "diff"
   | "inspector"
   | "cleanup";
 
-const BULK_TABS: readonly [BulkTab, string][] = [
-  ["create", "Bulk Create"],
-  ["clone", "Clone to GEOs"],
+const OPERATIONS_TABS: readonly [OperationsTab, string][] = [
   ["replace", "Замена оффера"],
-  ["state", "Статус кампаний"],
-  ["domain", "Смена домена"],
-  ["diff", "Сравнение (Diff)"],
-  ["stream_update", "Фильтры / URL"],
-  ["inspector", "Инспектор оффера"],
-  ["cleanup", "Уборка тестовых"],
+  ["state", "Статус"],
+  ["domain", "Домен"],
+  ["stream_update", "Фильтры и URL"],
+  ["diff", "Сравнение"],
+  ["inspector", "Использование"],
+  ["cleanup", "Очистка"],
 ];
 
 interface BulkOperationsProps {
@@ -44,9 +38,9 @@ interface BulkOperationsProps {
   onOpenInEditor: (campaignId: number) => void;
 }
 
-/** Массовые операции для байеров: Bulk Create, Clone, Offer Replace, State, Domain Swap, Inspector, Cleanup. */
+/** Пакетные операции над существующими кампаниями, потоками и офферами. */
 export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
-  const [bulkTab, setBulkTab] = useState<BulkTab>("create");
+  const [opsTab, setOpsTab] = useState<OperationsTab>("replace");
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [campaignsHealth, setCampaignsHealth] = useState<
     Record<string, CampaignHealthSummary>
@@ -58,7 +52,7 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
   const [notifyResult, setNotifyResult] = useState<HealthNotifyResponse | null>(
     null
   );
-  const [globalBulkError, setGlobalBulkError] = useState<string | null>(null);
+  const [globalOpsError, setGlobalOpsError] = useState<string | null>(null);
 
   const loadCampaigns = useCallback(async () => {
     try {
@@ -86,11 +80,11 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
 
   const handleExportConfigs = async (format: "json" | "csv") => {
     setExportBusy(true);
-    setGlobalBulkError(null);
+    setGlobalOpsError(null);
     try {
       await api.exportCampaigns(format);
     } catch (err) {
-      setGlobalBulkError(
+      setGlobalOpsError(
         err instanceof Error
           ? err.message
           : "Не удалось экспортировать конфигурации"
@@ -102,13 +96,13 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
 
   const handleNotifyHealth = async () => {
     setNotifyBusy(true);
-    setGlobalBulkError(null);
+    setGlobalOpsError(null);
     setNotifyResult(null);
     try {
       const res = await api.notifyHealth();
       setNotifyResult(res);
     } catch (err) {
-      setGlobalBulkError(
+      setGlobalOpsError(
         err instanceof Error ? err.message : "Не удалось отправить Health-отчёт"
       );
     } finally {
@@ -123,7 +117,7 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
           <div>
             <p className="eyebrow">Бэкап и мониторинг</p>
             <p className="muted-copy">
-              Выгрузите текущие конфигурации кампаний и потоков перед массовыми
+              Выгрузите текущие конфигурации кампаний и потоков перед пакетными
               правками или отправьте Health-отчёт.
             </p>
           </div>
@@ -154,13 +148,13 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
             </button>
           </div>
         </div>
-        {globalBulkError && (
+        {globalOpsError && (
           <div
             className="alert alert-danger"
             style={{ marginTop: "0.75rem" }}
             role="alert"
           >
-            {globalBulkError}
+            {globalOpsError}
           </div>
         )}
         {notifyResult && (
@@ -184,44 +178,30 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
       <div
         className="nav-tabs nav-tabs-scroll"
         role="tablist"
-        aria-label="Инструменты массовых операций"
+        aria-label="Пакетные операции"
       >
-        {BULK_TABS.map(([key, label]) => (
+        {OPERATIONS_TABS.map(([key, label]) => (
           <button
             key={key}
             type="button"
             role="tab"
-            aria-selected={bulkTab === key}
-            className={`nav-tab ${bulkTab === key ? "active" : ""}`}
-            onClick={() => setBulkTab(key)}
+            aria-selected={opsTab === key}
+            className={`nav-tab ${opsTab === key ? "active" : ""}`}
+            onClick={() => setOpsTab(key)}
           >
             {label}
           </button>
         ))}
       </div>
 
-      {bulkTab === "create" && (
-        <BulkCreateTab
-          meta={meta}
-          onOpenInEditor={onOpenInEditor}
-          onReloadCampaigns={loadCampaigns}
-        />
-      )}
-      {bulkTab === "clone" && (
-        <BulkCloneTab
-          campaigns={campaigns}
-          onOpenInEditor={onOpenInEditor}
-          onReloadCampaigns={loadCampaigns}
-        />
-      )}
-      {bulkTab === "replace" && (
+      {opsTab === "replace" && (
         <BulkOfferReplaceTab
           meta={meta}
           sourceOfferId={replaceSourceOfferId}
           onSourceOfferIdChange={setReplaceSourceOfferId}
         />
       )}
-      {bulkTab === "state" && (
+      {opsTab === "state" && (
         <BulkStateTab
           meta={meta}
           campaigns={campaigns}
@@ -229,24 +209,24 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
           onReloadCampaigns={loadCampaigns}
         />
       )}
-      {bulkTab === "domain" && (
+      {opsTab === "domain" && (
         <BulkDomainSwapTab meta={meta} onReloadCampaigns={loadCampaigns} />
       )}
-      {bulkTab === "diff" && <BulkDiffTab campaigns={campaigns} />}
-      {bulkTab === "stream_update" && (
+      {opsTab === "stream_update" && (
         <BulkStreamUpdateTab campaigns={campaigns} />
       )}
-      {bulkTab === "inspector" && (
+      {opsTab === "diff" && <BulkDiffTab campaigns={campaigns} />}
+      {opsTab === "inspector" && (
         <BulkOfferInspectorTab
           meta={meta}
           onOpenInEditor={onOpenInEditor}
           onOpenInReplace={(offerId) => {
             setReplaceSourceOfferId(offerId);
-            setBulkTab("replace");
+            setOpsTab("replace");
           }}
         />
       )}
-      {bulkTab === "cleanup" && (
+      {opsTab === "cleanup" && (
         <BulkCleanupTab meta={meta} onReloadCampaigns={loadCampaigns} />
       )}
     </div>

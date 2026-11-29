@@ -81,10 +81,8 @@ export function BulkOfferReplaceTab({
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Ротация по всем кампаниям</p>
-          <h2 className="page-title">
-            Bulk Offer Replace (замена / отключение оффера)
-          </h2>
+          <p className="eyebrow">Офферы</p>
+          <h2 className="page-title">Замена или отключение оффера</h2>
           <p className="muted-copy">
             Находит все активные потоки с указанным оффером, перераспределяет
             доли до 100% и показывает предпросмотр до применения.

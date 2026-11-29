@@ -49,10 +49,8 @@ export function BulkOfferInspectorTab({
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Аудит использования</p>
-          <h2 className="page-title">
-            Инспектор оффера («Где используется оффер»)
-          </h2>
+          <p className="eyebrow">Офферы</p>
+          <h2 className="page-title">Где используется оффер</h2>
           <p className="muted-copy">
             Показывает все кампании и потоки, в которых сейчас участвует
             выбранный оффер, его долю и статус.
@@ -93,7 +91,7 @@ export function BulkOfferInspectorTab({
             className="btn btn-secondary"
             onClick={() => onOpenInReplace(inspectOfferId)}
           >
-            Перейти к Bulk Offer Replace →
+            Перейти к замене оффера →
           </button>
         )}
       </div>

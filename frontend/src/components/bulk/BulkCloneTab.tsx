@@ -62,10 +62,8 @@ export function BulkCloneTab({
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Мульти-GEO</p>
-          <h2 className="page-title">
-            Clone to GEOs (клонирование на пачку GEO)
-          </h2>
+          <p className="eyebrow">Клонирование</p>
+          <h2 className="page-title">Кампания на несколько GEO</h2>
           <p className="muted-copy">
             Копирует настройки и потоки выбранной кампании для каждого GEO,
             подменяя фильтр страны в Flow 1 и суффикс в имени.
@@ -113,7 +111,7 @@ export function BulkCloneTab({
             className="btn btn-primary"
             disabled={cloneSubmitting || !cloneCampaignId}
           >
-            {cloneSubmitting ? "Клонирование…" : "Clone to GEOs"}
+            {cloneSubmitting ? "Клонирование…" : "Клонировать по GEO"}
           </button>
         </div>
       </form>
@@ -144,7 +142,11 @@ export function BulkCloneTab({
                           : "status-danger"
                       }`}
                     >
-                      {r.status}
+                      {r.status === "success"
+                        ? "успех"
+                        : r.status === "error"
+                          ? "ошибка"
+                          : r.status}
                     </span>
                   </td>
                   <td>

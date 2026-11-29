@@ -362,7 +362,7 @@ def main() -> None:
             rec.pause(0.6)
 
             rec.click(
-                page.get_by_role("button", name="Настроить кампанию"),
+                page.get_by_role("button", name="Открыть в редакторе"),
                 settle=0.14,
                 pause_after=0.25,
             )
@@ -411,13 +411,13 @@ def main() -> None:
                 pause_after=0.4,
             )
 
-            # 4. Вкладка «Массовые»: предпросмотр замены оффера
+            # 4. Вкладка «Операции»: предпросмотр замены оффера
             rec.click(
-                page.locator("nav.nav-tabs button", has_text="Массовые"),
+                page.locator("nav.nav-tabs button", has_text="Операции"),
                 settle=0.14,
                 pause_after=0.35,
             )
-            page.get_by_text("Bulk Create (пакетное создание)").wait_for(timeout=10000)
+            page.get_by_text("Замена или отключение оффера").wait_for(timeout=10000)
             rec.click(
                 page.get_by_role("button", name="Предпросмотр"),
                 settle=0.14,

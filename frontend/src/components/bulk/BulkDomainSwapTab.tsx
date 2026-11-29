@@ -81,11 +81,10 @@ export function BulkDomainSwapTab({
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Замена паркованного домена</p>
-          <h2 className="page-title">Bulk Domain Swap</h2>
+          <p className="eyebrow">Домен</p>
+          <h2 className="page-title">Смена домена кампаний</h2>
           <p className="muted-copy">
-            Переключает все кампании со старого или забаненного домена на новый
-            через <code>PUT /campaigns/&#123;id&#125;</code>.
+            Переключает все кампании со старого или забаненного домена на новый.
           </p>
         </div>
       </div>

@@ -151,8 +151,8 @@ export function BulkCreateTab({
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Массовый запуск</p>
-          <h1 className="page-title">Bulk Create (пакетное создание)</h1>
+          <p className="eyebrow">Пакетное создание</p>
+          <h1 className="page-title">Несколько кампаний сразу</h1>
           <p className="muted-copy">
             Вставьте список строк в формате{" "}
             <code>Название, GEO, Offer ID</code> (по одной на строке). Каждая
@@ -272,7 +272,7 @@ export function BulkCreateTab({
                   <th>#</th>
                   <th>Название</th>
                   <th>GEO</th>
-                  <th>Offer</th>
+                  <th>Оффер</th>
                   <th>Статус</th>
                   <th>Ссылки</th>
                 </tr>
@@ -292,7 +292,11 @@ export function BulkCreateTab({
                             : "status-danger"
                         }`}
                       >
-                        {r.status}
+                        {r.status === "success"
+                          ? "успех"
+                          : r.status === "error"
+                            ? "ошибка"
+                            : r.status}
                       </span>
                     </td>
                     <td>

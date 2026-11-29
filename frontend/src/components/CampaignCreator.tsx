@@ -201,7 +201,7 @@ export function CampaignCreator({
     const cleanGeo = countryCode.trim().toUpperCase();
     if (!/^[A-Z]{2}$/.test(cleanGeo)) {
       setSubmitError(
-        "Geo-код должен состоять ровно из 2 латинских букв (например, AU, RO, MX)."
+        "GEO-код должен состоять ровно из 2 латинских букв (например, AU, RO, MX)."
       );
       return;
     }
@@ -244,11 +244,11 @@ export function CampaignCreator({
       <section className="card">
         <div className="card-head">
           <div>
-            <p className="eyebrow">Создание кампании</p>
+            <p className="eyebrow">Одна кампания</p>
             <h1 className="page-title">Новая кампания</h1>
             <p className="muted-copy">
               Создаёт кампанию с ротацией «По позиции» и моделью затрат CPC:
-              Flow 1 перехватывает выбранное гео и редиректит на безопасный
+              Flow 1 перехватывает выбранный GEO и редиректит на безопасный
               URL, Flow 2 ведёт на выбранный оффер (100%).
             </p>
           </div>
@@ -349,7 +349,7 @@ export function CampaignCreator({
 
         <form className="form-grid" onSubmit={handleSubmit}>
           <div className="field field-span-2">
-            <label htmlFor="cmp-name">Name (название кампании)</label>
+            <label htmlFor="cmp-name">Название</label>
             <input
               id="cmp-name"
               type="text"
@@ -373,7 +373,7 @@ export function CampaignCreator({
           </div>
 
           <div className="field">
-            <label htmlFor="cmp-geo">Geo (ISO-2 код страны)</label>
+            <label htmlFor="cmp-geo">GEO</label>
             <div className="geo-row">
               <input
                 id="cmp-geo"
@@ -386,7 +386,7 @@ export function CampaignCreator({
                   setCountryCode(e.target.value.toUpperCase().slice(0, 2))
                 }
               />
-              <div className="geo-chips" aria-label="Быстрый выбор гео">
+              <div className="geo-chips" aria-label="Быстрый выбор GEO">
                 {QUICK_GEO_CODES.map((code) => (
                   <button
                     key={code}
@@ -404,7 +404,7 @@ export function CampaignCreator({
           </div>
 
           <div className="field">
-            <label htmlFor="cmp-alias">Alias / Идентификатор (опционально)</label>
+            <label htmlFor="cmp-alias">Алиас (опционально)</label>
             <input
               id="cmp-alias"
               type="text"
@@ -417,7 +417,7 @@ export function CampaignCreator({
           </div>
 
           <div className="field field-span-2" ref={offerBoxRef}>
-            <label htmlFor="cmp-offer">Offer (поиск по ID или названию)</label>
+            <label htmlFor="cmp-offer">Оффер</label>
             <div className="autocomplete">
               <input
                 id="cmp-offer"
@@ -546,7 +546,7 @@ export function CampaignCreator({
               className="btn btn-primary"
               disabled={submitting || !meta}
             >
-              {submitting ? "Создание кампании…" : "Create campaign"}
+              {submitting ? "Создание кампании…" : "Создать кампанию"}
             </button>
           </div>
         </form>
@@ -563,7 +563,7 @@ export function CampaignCreator({
                 #{createdResult.id} · {createdResult.name}
               </h2>
               <p className="muted-copy">
-                Алиас: <code>{createdResult.alias}</code> · Geo:{" "}
+                Алиас: <code>{createdResult.alias}</code> · GEO:{" "}
                 <code>{createdResult.country_code}</code> · Потоков:{" "}
                 <strong>{createdResult.streams_created}</strong>
               </p>
@@ -584,14 +584,14 @@ export function CampaignCreator({
                 className="btn btn-primary"
                 onClick={() => onOpenInEditor(createdResult.id)}
               >
-                Настроить кампанию
+                Открыть в редакторе
               </button>
             </div>
           </div>
 
           {createdResult.tracking_url && (
             <div className="url-box">
-              <span className="muted-copy">Tracking URL:</span>
+              <span className="muted-copy">Ссылка трекинга:</span>
               <code>{createdResult.tracking_url}</code>
             </div>
           )}

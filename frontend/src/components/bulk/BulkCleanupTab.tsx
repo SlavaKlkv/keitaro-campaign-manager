@@ -83,8 +83,8 @@ export function BulkCleanupTab({
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Очистка стенда</p>
-          <h2 className="page-title">Массовая уборка тестовых кампаний</h2>
+          <p className="eyebrow">Обслуживание</p>
+          <h2 className="page-title">Удаление тестовых кампаний</h2>
           <p className="muted-copy">
             Находит кампании, чьё имя начинается с указанного префикса,
             показывает список перед удалением и удаляет только выбранные.

@@ -1249,7 +1249,7 @@ select.input {
   white-space: nowrap;
 }
 
-/* Массовые операции и справочники */
+/* Пакетные операции и справочники */
 .bulk-textarea {
   width: 100%;
   padding: 0.625rem 0.75rem;
