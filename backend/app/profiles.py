@@ -6,9 +6,8 @@ from functools import lru_cache
 import json
 import logging
 
-from fastapi import HTTPException
-
 from app.config import Settings
+from app.exceptions import NotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -105,4 +104,4 @@ def resolve_profile(settings: Settings, profile_id: str | None = None) -> Keitar
     for profile in profiles:
         if profile.id == requested:
             return profile
-    raise HTTPException(status_code=404, detail=f"Профиль Keitaro '{requested}' не найден")
+    raise NotFoundError(f"Профиль Keitaro '{requested}' не найден")

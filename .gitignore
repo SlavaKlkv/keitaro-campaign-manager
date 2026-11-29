@@ -3,6 +3,7 @@ COMMON_RULES.md
 CODEX.md
 .agents/rules/project-rules.md
 .github/copilot-instructions.md
+.cursor/rules/bootstrap.mdc
 
 # Системные и временные файлы
 .DS_Store

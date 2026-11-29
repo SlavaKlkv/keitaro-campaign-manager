@@ -3,10 +3,10 @@
 import asyncio
 from typing import Any
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import log_operation
+from app.exceptions import BadRequestError, NotFoundError
 from app.keitaro import KeitaroClientProtocol, KeitaroError
 from app.keitaro_helpers import extract_rows
 from app.schemas import (
@@ -36,20 +36,14 @@ async def diff_campaigns_service(
     client: KeitaroClientProtocol,
 ) -> CampaignDiffResponse:
     """Сравнивает эталонную кампанию с целевыми и выявляет расхождения по потокам, офферам и фильтрам."""
-    try:
-        ref_cmp, ref_streams_raw, offers_raw = await asyncio.gather(
-            client.get_campaign(payload.reference_campaign_id),
-            client.list_campaign_streams(payload.reference_campaign_id),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    ref_cmp, ref_streams_raw, offers_raw = await asyncio.gather(
+        client.get_campaign(payload.reference_campaign_id),
+        client.list_campaign_streams(payload.reference_campaign_id),
+        client.list_offers(),
+    )
 
     if not isinstance(ref_cmp, dict) or ref_cmp.get("id") is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Эталонная кампания #{payload.reference_campaign_id} не найдена",
-        )
+        raise NotFoundError(f"Эталонная кампания #{payload.reference_campaign_id} не найдена")
 
     offer_catalog: dict[int, dict[str, Any]] = {
         int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
@@ -63,13 +57,10 @@ async def diff_campaigns_service(
         )
         return target_id, tgt_cmp, tgt_streams_raw
 
-    try:
-        fetched_targets = await gather_bounded(
-            [_fetch_target(target_id) for target_id in payload.target_campaign_ids],
-            limit=8,
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    fetched_targets = await gather_bounded(
+        [_fetch_target(target_id) for target_id in payload.target_campaign_ids],
+        limit=8,
+    )
 
     targets_results: list[CampaignDiffTargetResult] = []
     for target_id, tgt_cmp, tgt_streams_raw in fetched_targets:
@@ -188,23 +179,17 @@ async def align_campaigns_service(
     client: KeitaroClientProtocol,
 ) -> CampaignDiffAlignResponse:
     """Выравнивает состав и доли офферов (landings-потоков) целевых кампаний по эталонной кампании."""
-    try:
-        ref_streams_raw, offers_raw = await asyncio.gather(
-            client.list_campaign_streams(payload.reference_campaign_id),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    ref_streams_raw, offers_raw = await asyncio.gather(
+        client.list_campaign_streams(payload.reference_campaign_id),
+        client.list_offers(),
+    )
 
     offer_catalog: dict[int, dict[str, Any]] = {
         int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
     }
     ref_landings = [s for s in _sort_streams(extract_rows(ref_streams_raw)) if s.get("schema") == "landings"]
     if not ref_landings:
-        raise HTTPException(
-            status_code=400,
-            detail="В эталонной кампании нет потоков со схемой landings для выравнивания",
-        )
+        raise BadRequestError("В эталонной кампании нет потоков со схемой landings для выравнивания")
 
     async def _fetch_target_or_error(
         target_id: int,

@@ -113,6 +113,90 @@ async def rollback_created_campaign(client: KeitaroClientProtocol, campaign_id: 
             )
 
 
+async def create_standard_campaign_with_streams(
+    client: KeitaroClientProtocol,
+    *,
+    name: str,
+    alias: str,
+    country_code: str,
+    offer_id: int,
+    domain_id: int,
+    group_id: int,
+    traffic_source_id: int,
+    safe_redirect_url: str,
+) -> tuple[dict[str, Any], int]:
+    """Создаёт кампанию (position/CPC) и 2 потока: Geo→redirect и Offer 100%.
+
+    При ошибке после создания кампании выполняет откат через
+    :func:`rollback_created_campaign` и пробрасывает исходное исключение.
+    """
+    campaign_id: int | None = None
+    try:
+        created: dict[str, Any] = await client.create_campaign(
+            {
+                "name": name,
+                "alias": alias,
+                "type": "position",
+                "cost_type": "CPC",
+                "domain_id": domain_id,
+                "group_id": group_id,
+                "traffic_source_id": traffic_source_id,
+                "state": "active",
+            }
+        )
+        campaign_id = int(created["id"])
+
+        await client.create_stream(
+            {
+                "campaign_id": campaign_id,
+                "name": f"Geo {country_code}",
+                "type": "regular",
+                "position": 1,
+                "schema": "redirect",
+                "action_type": "http",
+                "action_payload": safe_redirect_url,
+                "state": "active",
+                "filters": [
+                    {
+                        "name": "country",
+                        "mode": "accept",
+                        "payload": [country_code],
+                    }
+                ],
+            }
+        )
+
+        await client.create_stream(
+            {
+                "campaign_id": campaign_id,
+                "name": "Офферы",
+                "type": "default",
+                "position": 2,
+                "schema": "landings",
+                "action_type": "do_nothing",
+                "state": "active",
+                "offers": [
+                    {
+                        "offer_id": offer_id,
+                        "share": 100,
+                        "state": "active",
+                    }
+                ],
+            }
+        )
+        return created, campaign_id
+    except KeitaroError, KeyError, TypeError, ValueError:
+        if campaign_id is not None:
+            await rollback_created_campaign(client, campaign_id)
+        raise
+
+
+def find_catalog_row(rows: list[dict[str, Any]], entity_id: int | str) -> dict[str, Any] | None:
+    """Ищет строку справочника Keitaro по id (сравнение через str)."""
+    needle = str(entity_id)
+    return next((row for row in rows if str(row.get("id")) == needle), None)
+
+
 def apply_campaign_name_prefix(name: str, prefix: str) -> str:
     """Добавляет префикс к имени кампании из CAMPAIGN_NAME_PREFIX, если его ещё нет."""
     clean_name = name.strip()

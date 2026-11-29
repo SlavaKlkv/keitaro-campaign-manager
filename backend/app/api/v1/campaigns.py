@@ -5,13 +5,14 @@ import logging
 import secrets
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db, log_operation
 from app.deps import get_keitaro_client
+from app.exceptions import ConflictError, NotFoundError, UpstreamError, ValidationAppError
 from app.health_audit import audit_campaign_streams
 from app.keitaro import KeitaroClientProtocol, KeitaroError
 from app.keitaro_helpers import build_keitaro_campaign_url, build_tracking_url, extract_rows
@@ -38,19 +39,15 @@ from app.schemas import (
 )
 from app.services.keitaro_ops import (
     apply_campaign_name_prefix,
+    create_standard_campaign_with_streams,
+    find_catalog_row,
     gather_bounded,
-    rollback_created_campaign,
     safe_int,
     to_campaign_summary,
 )
-from app.services.offers import (
-    compute_offer_diff,
-    delete_campaign_snapshots,
-    upsert_stream_snapshots,
-)
+from app.services.offers import compute_offer_diff, delete_campaign_snapshots, upsert_stream_snapshots
 
 logger = logging.getLogger(__name__)
-
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
 
 
@@ -61,11 +58,7 @@ async def list_campaigns(
     client: KeitaroClientProtocol = Depends(get_keitaro_client),
 ) -> list[CampaignSummary]:
     """Возвращает список активных/архивных кампаний из Keitaro."""
-    try:
-        payload = await client.list_campaigns(limit=limit, offset=offset)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    payload = await client.list_campaigns(limit=limit, offset=offset)
     base_url = getattr(client, "base_url", None) or get_settings().keitaro_base_url
     return [
         to_campaign_summary(row, base_url)
@@ -82,94 +75,37 @@ async def create_campaign(
 ) -> CampaignCreateResponse:
     """Создаёт кампанию (ротация по позиции, CPC) и 2 потока: Geo→SafeURL и Offer 100%."""
     settings = get_settings()
-    try:
-        domains_raw, groups_raw, sources_raw, offers_raw = await asyncio.gather(
-            client.list_domains(),
-            client.list_groups("campaigns"),
-            client.list_traffic_sources(),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    domains_raw, groups_raw, sources_raw, offers_raw = await asyncio.gather(
+        client.list_domains(), client.list_groups("campaigns"), client.list_traffic_sources(), client.list_offers()
+    )
     domain_rows = extract_rows(domains_raw)
     group_rows = extract_rows(groups_raw)
     source_rows = extract_rows(sources_raw)
     offer_rows = extract_rows(offers_raw)
-
-    domain_row = next((r for r in domain_rows if str(r.get("id")) == str(payload.domain_id)), None)
+    domain_row = find_catalog_row(domain_rows, payload.domain_id)
     if domain_row is None:
-        raise HTTPException(status_code=422, detail="Выбранный домен не найден в Keitaro")
-    if not any(str(r.get("id")) == str(payload.group_id) for r in group_rows):
-        raise HTTPException(status_code=422, detail="Выбранная группа кампаний не найдена в Keitaro")
-    if not any(str(r.get("id")) == str(payload.traffic_source_id) for r in source_rows):
-        raise HTTPException(status_code=422, detail="Выбранный источник трафика не найден в Keitaro")
-    if not any(str(r.get("id")) == str(payload.offer_id) for r in offer_rows):
-        raise HTTPException(status_code=422, detail="Выбранный оффер не найден в Keitaro")
-
+        raise ValidationAppError("Выбранный домен не найден в Keitaro")
+    if find_catalog_row(group_rows, payload.group_id) is None:
+        raise ValidationAppError("Выбранная группа кампаний не найдена в Keitaro")
+    if find_catalog_row(source_rows, payload.traffic_source_id) is None:
+        raise ValidationAppError("Выбранный источник трафика не найден в Keitaro")
+    if find_catalog_row(offer_rows, payload.offer_id) is None:
+        raise ValidationAppError("Выбранный оффер не найден в Keitaro")
     effective_name = apply_campaign_name_prefix(payload.name, settings.campaign_name_prefix)
     alias = payload.alias or f"cmp-{secrets.token_hex(4)}"
-    campaign_id: int | None = None
     try:
-        created: dict[str, Any] = await client.create_campaign(
-            {
-                "name": effective_name,
-                "alias": alias,
-                "type": "position",
-                "cost_type": "CPC",
-                "domain_id": payload.domain_id,
-                "group_id": payload.group_id,
-                "traffic_source_id": payload.traffic_source_id,
-                "state": "active",
-            }
+        created, campaign_id = await create_standard_campaign_with_streams(
+            client,
+            name=effective_name,
+            alias=alias,
+            country_code=payload.country_code,
+            offer_id=payload.offer_id,
+            domain_id=payload.domain_id,
+            group_id=payload.group_id,
+            traffic_source_id=payload.traffic_source_id,
+            safe_redirect_url=settings.safe_redirect_url,
         )
-        campaign_id = int(created["id"])
-
-        # Flow 1: перехват указанного гео и редирект на SAFE_REDIRECT_URL
-        await client.create_stream(
-            {
-                "campaign_id": campaign_id,
-                "name": f"Geo {payload.country_code}",
-                "type": "regular",
-                "position": 1,
-                "schema": "redirect",
-                "action_type": "http",
-                "action_payload": settings.safe_redirect_url,
-                "state": "active",
-                "filters": [
-                    {
-                        "name": "country",
-                        "mode": "accept",
-                        "payload": [payload.country_code],
-                    }
-                ],
-            }
-        )
-
-        # Flow 2: выбранный оффер со 100% веса
-        await client.create_stream(
-            {
-                "campaign_id": campaign_id,
-                "name": "Офферы",
-                "type": "default",
-                "position": 2,
-                "schema": "landings",
-                "action_type": "do_nothing",
-                "state": "active",
-                "offers": [
-                    {
-                        "offer_id": payload.offer_id,
-                        "share": 100,
-                        "state": "active",
-                    }
-                ],
-            }
-        )
-    except HTTPException:
-        raise
     except (KeitaroError, KeyError, TypeError, ValueError) as exc:
-        if campaign_id is not None:
-            await rollback_created_campaign(client, campaign_id)
         detail = (
             exc.message if isinstance(exc, KeitaroError) else "Неожиданный формат ответа Keitaro при создании кампании"
         )
@@ -177,14 +113,14 @@ async def create_campaign(
             db,
             operation="campaign.create",
             resource_type="campaign",
-            resource_id=campaign_id,
+            resource_id=None,
             summary=f"Ошибка создания кампании '{effective_name}': {detail}",
             status="error",
             details={"country_code": payload.country_code, "offer_id": payload.offer_id},
         )
-        status_code = exc.status_code if isinstance(exc, KeitaroError) else 502
-        raise HTTPException(status_code=status_code, detail=detail) from exc
-
+        if isinstance(exc, KeitaroError):
+            raise
+        raise UpstreamError(detail) from exc
     resolved_alias = str(created.get("alias") or alias)
     resolved_name = str(created.get("name") or effective_name)
     log_operation(
@@ -203,7 +139,6 @@ async def create_campaign(
             "traffic_source_id": payload.traffic_source_id,
         },
     )
-
     base_url = getattr(client, "base_url", None) or settings.keitaro_base_url
     return CampaignCreateResponse(
         id=campaign_id,
@@ -222,18 +157,10 @@ async def create_campaign(
 
 @router.get("/health", response_model=dict[int, CampaignHealthSummary])
 async def get_campaigns_health(
-    limit: int = Query(default=40, ge=1, le=100),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    limit: int = Query(default=40, ge=1, le=100), client: KeitaroClientProtocol = Depends(get_keitaro_client)
 ) -> dict[int, CampaignHealthSummary]:
     """Проводит аудит здоровья потоков по списку активных кампаний."""
-    try:
-        campaigns_raw, offers_raw = await asyncio.gather(
-            client.list_campaigns(limit=limit, offset=0),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    campaigns_raw, offers_raw = await asyncio.gather(client.list_campaigns(limit=limit, offset=0), client.list_offers())
     offer_catalog: dict[int, dict[str, Any]] = {
         int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
     }
@@ -244,18 +171,21 @@ async def get_campaigns_health(
     async def _audit_one(cid: int) -> tuple[int, CampaignHealthSummary]:
         try:
             streams_raw = await client.list_campaign_streams(cid)
-            return cid, audit_campaign_streams(extract_rows(streams_raw), offer_catalog)
+            return (cid, audit_campaign_streams(extract_rows(streams_raw), offer_catalog))
         except KeitaroError as exc:
-            return cid, CampaignHealthSummary(
-                status="error",
-                issues=[
-                    HealthIssue(
-                        code="streams_fetch_failed",
-                        severity="error",
-                        stream_id=None,
-                        message=f"Не удалось получить потоки кампании #{cid}: {exc.message}",
-                    )
-                ],
+            return (
+                cid,
+                CampaignHealthSummary(
+                    status="error",
+                    issues=[
+                        HealthIssue(
+                            code="streams_fetch_failed",
+                            severity="error",
+                            stream_id=None,
+                            message=f"Не удалось получить потоки кампании #{cid}: {exc.message}",
+                        )
+                    ],
+                ),
             )
 
     results = await gather_bounded([_audit_one(int(c["id"])) for c in campaigns], limit=8)
@@ -264,70 +194,43 @@ async def get_campaigns_health(
 
 @router.post("/health/notify", response_model=HealthNotifyResponse)
 async def trigger_health_notify(
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    db: Session = Depends(get_db), client: KeitaroClientProtocol = Depends(get_keitaro_client)
 ) -> HealthNotifyResponse:
     """Запускает аудит здоровья всех кампаний и отправляет отчёт в Webhook / Telegram."""
-    try:
-        return await run_health_audit_and_notify(client, db, get_settings(), manual=True)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    return await run_health_audit_and_notify(client, db, get_settings(), manual=True)
 
 
 @router.get("/{id}", response_model=CampaignSummary)
-async def get_campaign_detail(
-    id: int,  # noqa: A002
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
-) -> CampaignSummary:
+async def get_campaign_detail(id: int, client: KeitaroClientProtocol = Depends(get_keitaro_client)) -> CampaignSummary:
     """Возвращает карточку одной кампании по ID."""
     campaign_id = id
-    try:
-        campaign_raw = await client.get_campaign(campaign_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    campaign_raw = await client.get_campaign(campaign_id)
     if not isinstance(campaign_raw, dict) or campaign_raw.get("id") is None:
-        raise HTTPException(status_code=404, detail=f"Кампания #{campaign_id} не найдена")
-
+        raise NotFoundError(f"Кампания #{campaign_id} не найдена")
     base_url = getattr(client, "base_url", None) or get_settings().keitaro_base_url
     return to_campaign_summary(campaign_raw, base_url)
 
 
 @router.get("/{id}/streams", response_model=CampaignStreamsResponse)
 async def get_campaign_streams(
-    id: int,  # noqa: A002
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    id: int, db: Session = Depends(get_db), client: KeitaroClientProtocol = Depends(get_keitaro_client)
 ) -> CampaignStreamsResponse:
     """Загружает карточку кампании и её потоки из Keitaro (FETCH STREAMS FROM KT), отслеживая внешние удаления."""
     campaign_id = id
-    try:
-        campaign_raw, streams_raw, offers_raw = await asyncio.gather(
-            client.get_campaign(campaign_id),
-            client.list_campaign_streams(campaign_id),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    campaign_raw, streams_raw, offers_raw = await asyncio.gather(
+        client.get_campaign(campaign_id), client.list_campaign_streams(campaign_id), client.list_offers()
+    )
     if not isinstance(campaign_raw, dict) or campaign_raw.get("id") is None:
-        raise HTTPException(status_code=404, detail="Кампания не найдена в Keitaro")
-
+        raise NotFoundError("Кампания не найдена в Keitaro")
     offer_catalog: dict[int, dict[str, Any]] = {
         int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
     }
-
     raw_stream_rows = extract_rows(streams_raw)
     health = audit_campaign_streams(raw_stream_rows, offer_catalog)
-
-    # Предзагружаем все снимки потоков кампании одним запросом к БД (исключая N+1)
     active_profile = get_active_profile_id()
     all_snapshots = db.scalars(
         select(StreamOfferSnapshot)
-        .where(
-            StreamOfferSnapshot.profile_id == active_profile,
-            StreamOfferSnapshot.campaign_id == campaign_id,
-        )
+        .where(StreamOfferSnapshot.profile_id == active_profile, StreamOfferSnapshot.campaign_id == campaign_id)
         .order_by(StreamOfferSnapshot.id)
     ).all()
     snapshots_by_stream: dict[int, list[StreamOfferSnapshot]] = {}
@@ -335,26 +238,19 @@ async def get_campaign_streams(
     for snap in all_snapshots:
         snapshots_by_stream.setdefault(snap.stream_id, []).append(snap)
         existing_by_stream.setdefault(snap.stream_id, {})[snap.offer_id] = snap
-
     has_pending_snapshot_writes = False
     streams: list[StreamInfo] = []
     for row in raw_stream_rows:
         stream_id = safe_int(row.get("id"))
         if stream_id is None:
             continue
-
         raw_filters_val = row.get("filters")
         raw_filters: list[Any] = raw_filters_val if isinstance(raw_filters_val, list) else []
         filters = [
-            StreamFilterItem(
-                name=str(f.get("name", "")),
-                mode=f.get("mode"),
-                payload=f.get("payload"),
-            )
+            StreamFilterItem(name=str(f.get("name", "")), mode=f.get("mode"), payload=f.get("payload"))
             for f in raw_filters
             if isinstance(f, dict)
         ]
-
         raw_offers_val = row.get("offers")
         raw_offers: list[Any] = raw_offers_val if isinstance(raw_offers_val, list) else []
         offers: list[StreamOfferItem] = []
@@ -382,8 +278,6 @@ async def get_campaign_streams(
                     removed_externally=False,
                 )
             )
-
-        # Отслеживаем офферы, пропавшие из потока на стороне Keitaro
         if row.get("schema") == "landings":
             known_snapshots = snapshots_by_stream.get(stream_id, [])
             for snap in known_snapshots:
@@ -396,7 +290,7 @@ async def get_campaign_streams(
                             name=str(catalog_entry.get("name") or snap.offer_name or f"Offer #{snap.offer_id}"),
                             share=0,
                             state="removed",
-                            country=([str(c) for c in raw_country] if isinstance(raw_country, list) else []),
+                            country=[str(c) for c in raw_country] if isinstance(raw_country, list) else [],
                             removed_externally=True,
                         )
                     )
@@ -411,7 +305,6 @@ async def get_campaign_streams(
                     preloaded_existing=existing_by_stream.setdefault(stream_id, {}),
                 )
                 has_pending_snapshot_writes = True
-
         streams.append(
             StreamInfo(
                 id=stream_id,
@@ -428,21 +321,15 @@ async def get_campaign_streams(
                 offers=offers,
             )
         )
-
     if has_pending_snapshot_writes:
         try:
             db.commit()
         except Exception as exc:
             logger.warning("Не удалось зафиксировать снимки кампании #%d: %s", campaign_id, exc)
             db.rollback()
-
     streams.sort(key=lambda s: (s.position if s.position is not None else 9999, s.id))
     base_url = getattr(client, "base_url", None) or get_settings().keitaro_base_url
-    return CampaignStreamsResponse(
-        campaign=to_campaign_summary(campaign_raw, base_url),
-        streams=streams,
-        health=health,
-    )
+    return CampaignStreamsResponse(campaign=to_campaign_summary(campaign_raw, base_url), streams=streams, health=health)
 
 
 @router.put("/{campaign_id}/streams/reorder", response_model=StreamReorderResponse)
@@ -453,19 +340,11 @@ async def reorder_campaign_streams(
     client: KeitaroClientProtocol = Depends(get_keitaro_client),
 ) -> StreamReorderResponse:
     """Обновляет позиции (position = 1..N) потоков кампании в Keitaro."""
-    try:
-        streams_raw = await client.list_campaign_streams(campaign_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    streams_raw = await client.list_campaign_streams(campaign_id)
     existing_ids = {sid for row in extract_rows(streams_raw) if (sid := safe_int(row.get("id"))) is not None}
     missing = [sid for sid in payload.stream_ids if sid not in existing_ids]
     if missing:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Потоки {missing} не найдены в кампании #{campaign_id}",
-        )
-
+        raise NotFoundError(f"Потоки {missing} не найдены в кампании #{campaign_id}")
     try:
         await gather_bounded(
             [
@@ -484,8 +363,7 @@ async def reorder_campaign_streams(
             status="error",
             details={"campaign_id": campaign_id, "stream_ids": payload.stream_ids, "error": exc.message},
         )
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+        raise
     log_operation(
         db,
         operation="stream.reorder",
@@ -495,17 +373,10 @@ async def reorder_campaign_streams(
         status="success",
         details={"campaign_id": campaign_id, "stream_ids": payload.stream_ids},
     )
-    return StreamReorderResponse(
-        campaign_id=campaign_id,
-        stream_ids=payload.stream_ids,
-        updated=True,
-    )
+    return StreamReorderResponse(campaign_id=campaign_id, stream_ids=payload.stream_ids, updated=True)
 
 
-@router.put(
-    "/{campaign_id}/streams/{stream_id}/offers",
-    response_model=UpdateStreamOffersResponse,
-)
+@router.put("/{campaign_id}/streams/{stream_id}/offers", response_model=UpdateStreamOffersResponse)
 async def update_stream_offers(
     campaign_id: int,
     stream_id: int,
@@ -514,36 +385,18 @@ async def update_stream_offers(
     client: KeitaroClientProtocol = Depends(get_keitaro_client),
 ) -> UpdateStreamOffersResponse:
     """Обновляет список офферов и долей потока в Keitaro (PUSH TO KT) и фиксирует diff в журнале."""
-    try:
-        streams_raw, offers_raw = await asyncio.gather(
-            client.list_campaign_streams(campaign_id),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
-    stream = next(
-        (row for row in extract_rows(streams_raw) if safe_int(row.get("id")) == stream_id),
-        None,
-    )
+    streams_raw, offers_raw = await asyncio.gather(client.list_campaign_streams(campaign_id), client.list_offers())
+    stream = next((row for row in extract_rows(streams_raw) if safe_int(row.get("id")) == stream_id), None)
     if stream is None:
-        raise HTTPException(status_code=404, detail="Поток не найден в указанной кампании")
+        raise NotFoundError("Поток не найден в указанной кампании")
     if stream.get("schema") != "landings":
-        raise HTTPException(
-            status_code=409,
-            detail="Редактирование офферов поддерживается только для потоков со схемой landings",
-        )
-
+        raise ConflictError("Редактирование офферов поддерживается только для потоков со схемой landings")
     offer_catalog: dict[int, dict[str, Any]] = {
         int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
     }
     unknown_ids = [item.offer_id for item in payload.offers if item.offer_id not in offer_catalog]
     if unknown_ids:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Неизвестные offer_id: {unknown_ids}",
-        )
-
+        raise ValidationAppError(f"Неизвестные offer_id: {unknown_ids}")
     raw_stream_offers = stream.get("offers")
     stream_offers: list[Any] = raw_stream_offers if isinstance(raw_stream_offers, list) else []
     before_offers: list[dict[str, Any]] = []
@@ -561,7 +414,6 @@ async def update_stream_offers(
                 "state": str(item.get("state") or "active"),
             }
         )
-
     after_offers: list[dict[str, Any]] = [
         {
             "offer_id": item.offer_id,
@@ -572,7 +424,6 @@ async def update_stream_offers(
         for item in payload.offers
     ]
     diff = compute_offer_diff(before_offers, after_offers)
-
     keitaro_offers = [{"offer_id": item.offer_id, "share": item.share, "state": item.state} for item in payload.offers]
     try:
         updated = await client.update_stream(stream_id, {"offers": keitaro_offers})
@@ -593,15 +444,8 @@ async def update_stream_offers(
                 "diff": diff,
             },
         )
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
-    upsert_stream_snapshots(
-        db,
-        campaign_id=campaign_id,
-        stream_id=stream_id,
-        offers=before_offers + after_offers,
-    )
-
+        raise
+    upsert_stream_snapshots(db, campaign_id=campaign_id, stream_id=stream_id, offers=before_offers + after_offers)
     log_operation(
         db,
         operation="stream.offers.update",
@@ -628,17 +472,11 @@ async def update_stream_offers(
 
 @router.delete("/{id}", status_code=status.HTTP_200_OK)
 async def delete_campaign(
-    id: int,  # noqa: A002
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    id: int, db: Session = Depends(get_db), client: KeitaroClientProtocol = Depends(get_keitaro_client)
 ) -> dict[str, Any]:
     """Удаляет кампанию в Keitaro, очищает её снимки и фиксирует событие в журнале."""
     campaign_id = id
-    try:
-        await client.delete_campaign(campaign_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    await client.delete_campaign(campaign_id)
     delete_campaign_snapshots(db, campaign_id)
     log_operation(
         db,
@@ -652,20 +490,13 @@ async def delete_campaign(
 
 
 async def _set_campaign_state(
-    campaign_id: int,
-    action: str,
-    db: Session,
-    client: KeitaroClientProtocol,
+    campaign_id: int, action: str, db: Session, client: KeitaroClientProtocol
 ) -> CampaignStateUpdateResponse:
     target_state = "active" if action == "enable" else "disabled"
-    try:
-        if action == "enable":
-            updated = await client.enable_campaign(campaign_id)
-        else:
-            updated = await client.disable_campaign(campaign_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    if action == "enable":
+        updated = await client.enable_campaign(campaign_id)
+    else:
+        updated = await client.disable_campaign(campaign_id)
     resolved_state = str(updated.get("state") or target_state) if isinstance(updated, dict) else target_state
     log_operation(
         db,
@@ -681,9 +512,7 @@ async def _set_campaign_state(
 
 @router.post("/{id}/enable", response_model=CampaignStateUpdateResponse)
 async def enable_campaign(
-    id: int,  # noqa: A002
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    id: int, db: Session = Depends(get_db), client: KeitaroClientProtocol = Depends(get_keitaro_client)
 ) -> CampaignStateUpdateResponse:
     """Включает кампанию в Keitaro."""
     return await _set_campaign_state(id, "enable", db, client)
@@ -691,9 +520,7 @@ async def enable_campaign(
 
 @router.post("/{id}/disable", response_model=CampaignStateUpdateResponse)
 async def disable_campaign(
-    id: int,  # noqa: A002
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    id: int, db: Session = Depends(get_db), client: KeitaroClientProtocol = Depends(get_keitaro_client)
 ) -> CampaignStateUpdateResponse:
     """Ставит кампанию на паузу в Keitaro."""
     return await _set_campaign_state(id, "disable", db, client)
@@ -701,7 +528,7 @@ async def disable_campaign(
 
 @router.put("/{id}", response_model=CampaignSummary)
 async def update_campaign(
-    id: int,  # noqa: A002
+    id: int,
     payload: CampaignUpdateRequest,
     db: Session = Depends(get_db),
     client: KeitaroClientProtocol = Depends(get_keitaro_client),
@@ -709,16 +536,11 @@ async def update_campaign(
     """Обновляет параметры кампании (имя, домен, группу, источник трафика)."""
     campaign_id = id
     update_data = payload.model_dump(exclude_none=True)
-    try:
-        updated = await client.update_campaign(campaign_id, update_data)
-        if not isinstance(updated, dict) or updated.get("id") is None:
-            updated = await client.get_campaign(campaign_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    updated = await client.update_campaign(campaign_id, update_data)
     if not isinstance(updated, dict) or updated.get("id") is None:
-        raise HTTPException(status_code=404, detail="Кампания не найдена в Keitaro")
-
+        updated = await client.get_campaign(campaign_id)
+    if not isinstance(updated, dict) or updated.get("id") is None:
+        raise NotFoundError("Кампания не найдена в Keitaro")
     log_operation(
         db,
         operation="campaign.update",

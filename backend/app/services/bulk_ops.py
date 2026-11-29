@@ -8,11 +8,12 @@ import json
 import secrets
 from typing import Any, Literal
 
-from fastapi import HTTPException, Response
+from fastapi import Response
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.database import log_operation
+from app.exceptions import NotFoundError, ValidationAppError
 from app.keitaro import KeitaroClientProtocol, KeitaroError
 from app.keitaro_helpers import build_keitaro_campaign_url, build_tracking_url, extract_rows
 from app.schemas import (
@@ -43,8 +44,10 @@ from app.schemas import (
 from app.services.keitaro_ops import (
     apply_campaign_name_prefix,
     build_updated_country_filters,
+    create_standard_campaign_with_streams,
     extract_country_codes,
     fetch_all_campaigns,
+    find_catalog_row,
     gather_bounded,
     rollback_created_campaign,
     safe_int,
@@ -59,38 +62,25 @@ from app.services.offers import (
 
 
 async def bulk_create_campaigns_service(
-    payload: BulkCampaignCreateRequest,
-    db: Session,
-    client: KeitaroClientProtocol,
-    settings: Settings,
+    payload: BulkCampaignCreateRequest, db: Session, client: KeitaroClientProtocol, settings: Settings
 ) -> BulkCampaignCreateResponse:
     """Массово создаёт кампании из списка (Название, GEO, Offer ID) с независимой обработкой строк."""
-    try:
-        domains_raw, groups_raw, sources_raw, offers_raw = await asyncio.gather(
-            client.list_domains(),
-            client.list_groups("campaigns"),
-            client.list_traffic_sources(),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    domains_raw, groups_raw, sources_raw, offers_raw = await asyncio.gather(
+        client.list_domains(), client.list_groups("campaigns"), client.list_traffic_sources(), client.list_offers()
+    )
     domain_rows = extract_rows(domains_raw)
     group_rows = extract_rows(groups_raw)
     source_rows = extract_rows(sources_raw)
     offer_ids = {oid for r in extract_rows(offers_raw) if (oid := safe_int(r.get("id"))) is not None}
-
-    domain_row = next((r for r in domain_rows if str(r.get("id")) == str(payload.domain_id)), None)
+    domain_row = find_catalog_row(domain_rows, payload.domain_id)
     if domain_row is None:
-        raise HTTPException(status_code=422, detail="Выбранный домен не найден в Keitaro")
-    if not any(str(r.get("id")) == str(payload.group_id) for r in group_rows):
-        raise HTTPException(status_code=422, detail="Выбранная группа кампаний не найдена в Keitaro")
-    if not any(str(r.get("id")) == str(payload.traffic_source_id) for r in source_rows):
-        raise HTTPException(status_code=422, detail="Выбранный источник трафика не найден в Keitaro")
-
+        raise ValidationAppError("Выбранный домен не найден в Keitaro")
+    if find_catalog_row(group_rows, payload.group_id) is None:
+        raise ValidationAppError("Выбранная группа кампаний не найдена в Keitaro")
+    if find_catalog_row(source_rows, payload.traffic_source_id) is None:
+        raise ValidationAppError("Выбранный источник трафика не найден в Keitaro")
     base_url = getattr(client, "base_url", None) or settings.keitaro_base_url
     results: list[BulkCampaignResultItem] = []
-
     for idx, item in enumerate(payload.items):
         effective_name = apply_campaign_name_prefix(item.name, settings.campaign_name_prefix)
         if item.offer_id not in offer_ids:
@@ -115,47 +105,19 @@ async def bulk_create_campaigns_service(
                 )
             )
             continue
-
         alias = item.alias or f"cmp-{secrets.token_hex(4)}"
         campaign_id: int | None = None
         try:
-            created = await client.create_campaign(
-                {
-                    "name": effective_name,
-                    "alias": alias,
-                    "type": "position",
-                    "cost_type": "CPC",
-                    "domain_id": payload.domain_id,
-                    "group_id": payload.group_id,
-                    "traffic_source_id": payload.traffic_source_id,
-                    "state": "active",
-                }
-            )
-            campaign_id = int(created["id"])
-            await client.create_stream(
-                {
-                    "campaign_id": campaign_id,
-                    "name": f"Geo {item.country_code}",
-                    "type": "regular",
-                    "position": 1,
-                    "schema": "redirect",
-                    "action_type": "http",
-                    "action_payload": settings.safe_redirect_url,
-                    "state": "active",
-                    "filters": [{"name": "country", "mode": "accept", "payload": [item.country_code]}],
-                }
-            )
-            await client.create_stream(
-                {
-                    "campaign_id": campaign_id,
-                    "name": "Офферы",
-                    "type": "default",
-                    "position": 2,
-                    "schema": "landings",
-                    "action_type": "do_nothing",
-                    "state": "active",
-                    "offers": [{"offer_id": item.offer_id, "share": 100, "state": "active"}],
-                }
+            created, campaign_id = await create_standard_campaign_with_streams(
+                client,
+                name=effective_name,
+                alias=alias,
+                country_code=item.country_code,
+                offer_id=item.offer_id,
+                domain_id=payload.domain_id,
+                group_id=payload.group_id,
+                traffic_source_id=payload.traffic_source_id,
+                safe_redirect_url=settings.safe_redirect_url,
             )
             resolved_alias = str(created.get("alias") or alias)
             resolved_name = str(created.get("name") or effective_name)
@@ -181,8 +143,6 @@ async def bulk_create_campaigns_service(
                 )
             )
         except (KeitaroError, KeyError, TypeError, ValueError) as exc:
-            if campaign_id is not None:
-                await rollback_created_campaign(client, campaign_id)
             detail = exc.message if isinstance(exc, KeitaroError) else "Ошибка ответа Keitaro"
             log_operation(
                 db,
@@ -203,36 +163,21 @@ async def bulk_create_campaigns_service(
                     error=detail,
                 )
             )
-
     succeeded = sum(1 for r in results if r.status == "success")
     return BulkCampaignCreateResponse(
-        total=len(results),
-        succeeded=succeeded,
-        failed=len(results) - succeeded,
-        results=results,
+        total=len(results), succeeded=succeeded, failed=len(results) - succeeded, results=results
     )
 
 
 async def clone_campaign_to_geos_service(
-    campaign_id: int,
-    payload: CloneGeosRequest,
-    db: Session,
-    client: KeitaroClientProtocol,
-    settings: Settings,
+    campaign_id: int, payload: CloneGeosRequest, db: Session, client: KeitaroClientProtocol, settings: Settings
 ) -> CloneGeosResponse:
     """Клонирует настройки и потоки кампании на пачку GEO с заменой фильтра страны в Flow 1."""
-    try:
-        source_campaign, source_streams_raw, domains_raw = await asyncio.gather(
-            client.get_campaign(campaign_id),
-            client.list_campaign_streams(campaign_id),
-            client.list_domains(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    source_campaign, source_streams_raw, domains_raw = await asyncio.gather(
+        client.get_campaign(campaign_id), client.list_campaign_streams(campaign_id), client.list_domains()
+    )
     if not isinstance(source_campaign, dict) or source_campaign.get("id") is None:
-        raise HTTPException(status_code=404, detail="Исходная кампания не найдена")
-
+        raise NotFoundError("Исходная кампания не найдена")
     source_streams = sorted(
         extract_rows(source_streams_raw),
         key=lambda s: (
@@ -241,13 +186,9 @@ async def clone_campaign_to_geos_service(
         ),
     )
     domain_rows = extract_rows(domains_raw)
-    domain_row = next(
-        (r for r in domain_rows if str(r.get("id")) == str(source_campaign.get("domain_id"))),
-        None,
-    )
+    domain_row = next((r for r in domain_rows if str(r.get("id")) == str(source_campaign.get("domain_id"))), None)
     base_url = getattr(client, "base_url", None) or settings.keitaro_base_url
     source_name = str(source_campaign.get("name") or f"Campaign #{campaign_id}")
-
     results: list[CloneGeoResultItem] = []
     for geo in payload.country_codes:
         target_name = apply_campaign_name_prefix(f"{source_name}_{geo}", settings.campaign_name_prefix)
@@ -265,10 +206,8 @@ async def clone_campaign_to_geos_service(
                 val = safe_int(source_campaign.get(key))
                 if val is not None:
                     cmp_payload[key] = val
-
             created = await client.create_campaign(cmp_payload)
             new_cid = int(created["id"])
-
             geo_patched = False
             for idx, stream in enumerate(source_streams):
                 stream_payload: dict[str, Any] = {
@@ -282,9 +221,8 @@ async def clone_campaign_to_geos_service(
                 }
                 if stream.get("action_payload") is not None:
                     stream_payload["action_payload"] = stream["action_payload"]
-
                 filters = deepcopy(stream.get("filters") or [])
-                is_geo_flow = (not geo_patched) and (
+                is_geo_flow = not geo_patched and (
                     any(isinstance(f, dict) and f.get("name") == "country" for f in filters)
                     or stream.get("schema") == "redirect"
                 )
@@ -301,7 +239,6 @@ async def clone_campaign_to_geos_service(
                         filters.append({"name": "country", "mode": "accept", "payload": [geo]})
                 if filters:
                     stream_payload["filters"] = filters
-
                 if stream.get("schema") == "landings" and isinstance(stream.get("offers"), list):
                     stream_payload["offers"] = [
                         {
@@ -312,9 +249,7 @@ async def clone_campaign_to_geos_service(
                         for o in stream["offers"]
                         if isinstance(o, dict) and (oid := safe_int(o.get("offer_id"))) is not None
                     ]
-
                 await client.create_stream(stream_payload)
-
             resolved_alias = str(created.get("alias") or alias)
             resolved_name = str(created.get("name") or target_name)
             log_operation(
@@ -333,8 +268,7 @@ async def clone_campaign_to_geos_service(
                     campaign_id=new_cid,
                     name=resolved_name,
                     tracking_url=build_tracking_url(
-                        domain_row.get("name") if domain_row else source_campaign.get("domain"),
-                        resolved_alias,
+                        domain_row.get("name") if domain_row else source_campaign.get("domain"), resolved_alias
                     ),
                     keitaro_url=build_keitaro_campaign_url(base_url, new_cid),
                 )
@@ -352,15 +286,7 @@ async def clone_campaign_to_geos_service(
                 status="error",
                 details={"source_campaign_id": campaign_id, "country_code": geo},
             )
-            results.append(
-                CloneGeoResultItem(
-                    country_code=geo,
-                    status="error",
-                    name=target_name,
-                    error=detail,
-                )
-            )
-
+            results.append(CloneGeoResultItem(country_code=geo, status="error", name=target_name, error=detail))
     succeeded = sum(1 for r in results if r.status == "success")
     return CloneGeosResponse(
         source_campaign_id=campaign_id,
@@ -372,46 +298,31 @@ async def clone_campaign_to_geos_service(
 
 
 async def collect_replace_plan(
-    payload: BulkOfferReplaceRequest,
-    client: KeitaroClientProtocol,
-) -> tuple[
-    list[BulkReplaceStreamPreview],
-    list[BulkReplaceStreamSkipped],
-    dict[int, dict[str, Any]],
-]:
+    payload: BulkOfferReplaceRequest, client: KeitaroClientProtocol
+) -> tuple[list[BulkReplaceStreamPreview], list[BulkReplaceStreamSkipped], dict[int, dict[str, Any]]]:
     """Собирает план массовой замены или отключения оффера по всем кампаниям."""
-    try:
-        all_campaigns, offers_raw = await asyncio.gather(
-            fetch_all_campaigns(client),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    all_campaigns, offers_raw = await asyncio.gather(fetch_all_campaigns(client), client.list_offers())
     offer_catalog: dict[int, dict[str, Any]] = {
         int(r["id"]): r for r in extract_rows(offers_raw) if r.get("id") is not None
     }
     if payload.source_offer_id not in offer_catalog:
-        raise HTTPException(status_code=422, detail=f"Исходный оффер #{payload.source_offer_id} не найден")
+        raise ValidationAppError(f"Исходный оффер #{payload.source_offer_id} не найден")
     if payload.target_offer_id is not None and payload.target_offer_id not in offer_catalog:
-        raise HTTPException(status_code=422, detail=f"Целевой оффер #{payload.target_offer_id} не найден")
-
+        raise ValidationAppError(f"Целевой оффер #{payload.target_offer_id} не найден")
     target_cids = set(payload.campaign_ids) if payload.campaign_ids else None
     campaigns = [r for r in all_campaigns if target_cids is None or int(r["id"]) in target_cids]
 
     async def _fetch_streams(cid: int) -> tuple[int, list[dict[str, Any]]]:
         try:
             rows = await client.list_campaign_streams(cid)
-            return cid, extract_rows(rows)
+            return (cid, extract_rows(rows))
         except KeitaroError:
-            return cid, []
+            return (cid, [])
 
     fetched = await gather_bounded([_fetch_streams(int(c["id"])) for c in campaigns], limit=8)
     streams_by_cid = dict(fetched)
-
     affected: list[BulkReplaceStreamPreview] = []
     skipped: list[BulkReplaceStreamSkipped] = []
-
     for cmp_row in campaigns:
         cid = int(cmp_row["id"])
         cname = str(cmp_row.get("name") or f"Campaign #{cid}")
@@ -431,11 +342,7 @@ async def collect_replace_plan(
             if skip_reason:
                 skipped.append(
                     BulkReplaceStreamSkipped(
-                        campaign_id=cid,
-                        campaign_name=cname,
-                        stream_id=sid,
-                        stream_name=sname,
-                        reason=skip_reason,
+                        campaign_id=cid, campaign_name=cname, stream_id=sid, stream_name=sname, reason=skip_reason
                     )
                 )
             elif after:
@@ -450,19 +357,15 @@ async def collect_replace_plan(
                         diff=compute_offer_diff(before, after),
                     )
                 )
-
-    return affected, skipped, offer_catalog
+    return (affected, skipped, offer_catalog)
 
 
 async def apply_bulk_offer_replace_service(
-    payload: BulkOfferReplaceRequest,
-    db: Session,
-    client: KeitaroClientProtocol,
+    payload: BulkOfferReplaceRequest, db: Session, client: KeitaroClientProtocol
 ) -> BulkOfferReplaceApplyResponse:
     """Применяет массовую замену/отключение оффера в Keitaro с записью diff в журнал операций."""
     affected, skipped, _ = await collect_replace_plan(payload, client)
     results: list[BulkOfferReplaceApplyResult] = []
-
     for item in affected:
         keitaro_offers = [
             {"offer_id": int(o["offer_id"]), "share": int(o["share"]), "state": str(o["state"])} for o in item.after
@@ -470,10 +373,7 @@ async def apply_bulk_offer_replace_service(
         try:
             await client.update_stream(item.stream_id, {"offers": keitaro_offers})
             upsert_stream_snapshots(
-                db,
-                campaign_id=item.campaign_id,
-                stream_id=item.stream_id,
-                offers=item.before + item.after,
+                db, campaign_id=item.campaign_id, stream_id=item.stream_id, offers=item.before + item.after
             )
             action_label = (
                 f"замена #{payload.source_offer_id} → #{payload.target_offer_id}"
@@ -533,7 +433,6 @@ async def apply_bulk_offer_replace_service(
                     error=exc.message,
                 )
             )
-
     succeeded = sum(1 for r in results if r.status == "success")
     return BulkOfferReplaceApplyResponse(
         source_offer_id=payload.source_offer_id,
@@ -547,9 +446,7 @@ async def apply_bulk_offer_replace_service(
 
 
 async def bulk_update_campaign_state_service(
-    payload: BulkCampaignStateRequest,
-    db: Session,
-    client: KeitaroClientProtocol,
+    payload: BulkCampaignStateRequest, db: Session, client: KeitaroClientProtocol
 ) -> BulkCampaignStateResponse:
     """Массово включает или ставит на паузу выбранные кампании."""
     try:
@@ -557,7 +454,6 @@ async def bulk_update_campaign_state_service(
         name_by_id = {int(r["id"]): str(r.get("name") or f"Campaign #{r['id']}") for r in all_campaigns}
     except KeitaroError:
         name_by_id = {}
-
     unique_ids = list(dict.fromkeys(payload.campaign_ids))
     target_state = "active" if payload.action == "enable" else "disabled"
 
@@ -569,19 +465,9 @@ async def bulk_update_campaign_state_service(
             else:
                 res = await client.disable_campaign(cid)
             resolved_state = str(res.get("state") or target_state) if isinstance(res, dict) else target_state
-            return BulkCampaignStateItem(
-                campaign_id=cid,
-                campaign_name=cname,
-                status="success",
-                state=resolved_state,
-            )
+            return BulkCampaignStateItem(campaign_id=cid, campaign_name=cname, status="success", state=resolved_state)
         except KeitaroError as exc:
-            return BulkCampaignStateItem(
-                campaign_id=cid,
-                campaign_name=cname,
-                status="error",
-                error=exc.message,
-            )
+            return BulkCampaignStateItem(campaign_id=cid, campaign_name=cname, status="error", error=exc.message)
 
     results = await gather_bounded([_toggle_one(cid) for cid in unique_ids], limit=5)
     succeeded = sum(1 for r in results if r.status == "success")
@@ -596,41 +482,27 @@ async def bulk_update_campaign_state_service(
         details={"campaign_ids": unique_ids, "succeeded": succeeded, "failed": failed},
     )
     return BulkCampaignStateResponse(
-        action=payload.action,
-        total=len(results),
-        succeeded=succeeded,
-        failed=failed,
-        results=results,
+        action=payload.action, total=len(results), succeeded=succeeded, failed=failed, results=results
     )
 
 
 async def collect_domain_swap_plan(
-    payload: BulkDomainSwapRequest,
-    client: KeitaroClientProtocol,
+    payload: BulkDomainSwapRequest, client: KeitaroClientProtocol
 ) -> tuple[str, list[BulkDomainSwapItem]]:
     """Формирует список кампаний для массовой смены домена."""
-    try:
-        all_campaigns, domains_raw = await asyncio.gather(
-            fetch_all_campaigns(client),
-            client.list_domains(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    all_campaigns, domains_raw = await asyncio.gather(fetch_all_campaigns(client), client.list_domains())
     domain_map: dict[int, str] = {
         int(d["id"]): str(d.get("name") or f"Domain #{d['id']}")
         for d in extract_rows(domains_raw)
         if d.get("id") is not None
     }
     if payload.source_domain_id not in domain_map:
-        raise HTTPException(status_code=422, detail=f"Исходный домен #{payload.source_domain_id} не найден")
+        raise ValidationAppError(f"Исходный домен #{payload.source_domain_id} не найден")
     if payload.target_domain_id not in domain_map:
-        raise HTTPException(status_code=422, detail=f"Целевой домен #{payload.target_domain_id} не найден")
-
+        raise ValidationAppError(f"Целевой домен #{payload.target_domain_id} не найден")
     target_domain_name = domain_map[payload.target_domain_id]
     source_domain_name = domain_map[payload.source_domain_id]
     allowed_ids = set(payload.campaign_ids) if payload.campaign_ids else None
-
     items: list[BulkDomainSwapItem] = []
     for row in all_campaigns:
         cid = int(row["id"])
@@ -650,13 +522,11 @@ async def collect_domain_swap_plan(
                 status="pending",
             )
         )
-    return target_domain_name, items
+    return (target_domain_name, items)
 
 
 async def apply_bulk_domain_swap_service(
-    payload: BulkDomainSwapRequest,
-    db: Session,
-    client: KeitaroClientProtocol,
+    payload: BulkDomainSwapRequest, db: Session, client: KeitaroClientProtocol
 ) -> BulkDomainSwapApplyResponse:
     """Применяет массовую замену домена через PUT /campaigns/{id}."""
     target_domain_name, items = await collect_domain_swap_plan(payload, client)
@@ -677,8 +547,8 @@ async def apply_bulk_domain_swap_service(
         resource_type="campaign",
         resource_id=None,
         summary=(
-            f"[Bulk] Смена домена #{payload.source_domain_id} → #{payload.target_domain_id}: "
-            f"успешно {succeeded} из {len(results)}"
+            f"[Bulk] Смена домена #{payload.source_domain_id} → "
+            f"#{payload.target_domain_id}: успешно {succeeded} из {len(results)}"
         ),
         status="success" if failed == 0 else "error",
         details={
@@ -700,15 +570,10 @@ async def apply_bulk_domain_swap_service(
 
 
 async def collect_cleanup_plan(
-    payload: BulkCampaignCleanupRequest,
-    client: KeitaroClientProtocol,
+    payload: BulkCampaignCleanupRequest, client: KeitaroClientProtocol
 ) -> list[BulkCampaignCleanupItem]:
     """Подбирает не-удалённые кампании, подходящие под заданный префикс имени."""
-    try:
-        all_campaigns = await fetch_all_campaigns(client)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    all_campaigns = await fetch_all_campaigns(client)
     prefix_lower = payload.prefix.lower()
     allowed_ids = set(payload.campaign_ids) if payload.campaign_ids else None
     matched: list[BulkCampaignCleanupItem] = []
@@ -721,20 +586,14 @@ async def collect_cleanup_plan(
             continue
         matched.append(
             BulkCampaignCleanupItem(
-                campaign_id=cid,
-                campaign_name=cname,
-                state=row.get("state"),
-                group=row.get("group"),
-                status="pending",
+                campaign_id=cid, campaign_name=cname, state=row.get("state"), group=row.get("group"), status="pending"
             )
         )
     return matched
 
 
 async def apply_bulk_campaign_cleanup_service(
-    payload: BulkCampaignCleanupRequest,
-    db: Session,
-    client: KeitaroClientProtocol,
+    payload: BulkCampaignCleanupRequest, db: Session, client: KeitaroClientProtocol
 ) -> BulkCampaignCleanupApplyResponse:
     """Удаляет тестовые кампании, соответствующие префиксу (с защитой по префиксу)."""
     matched = await collect_cleanup_plan(payload, client)
@@ -750,7 +609,6 @@ async def apply_bulk_campaign_cleanup_service(
     for res in results:
         if res.status == "success":
             delete_campaign_snapshots(db, res.campaign_id)
-
     succeeded = sum(1 for r in results if r.status == "success")
     failed = len(results) - succeeded
     log_operation(
@@ -763,33 +621,21 @@ async def apply_bulk_campaign_cleanup_service(
         details={"prefix": payload.prefix, "succeeded": succeeded, "failed": failed},
     )
     return BulkCampaignCleanupApplyResponse(
-        prefix=payload.prefix,
-        total=len(results),
-        succeeded=succeeded,
-        failed=failed,
-        results=results,
+        prefix=payload.prefix, total=len(results), succeeded=succeeded, failed=failed, results=results
     )
 
 
 async def collect_stream_update_plan(
-    payload: BulkStreamUpdateRequest,
-    client: KeitaroClientProtocol,
+    payload: BulkStreamUpdateRequest, client: KeitaroClientProtocol
 ) -> list[tuple[BulkStreamUpdateItem, dict[str, Any]]]:
     """Собирает план массового обновления URL редиректа и/или GEO-фильтров потоков."""
     unique_cids = list(dict.fromkeys(payload.campaign_ids))
 
     async def _fetch_campaign_with_streams(cid: int) -> tuple[int, Any, Any]:
-        cmp_raw, streams_raw = await asyncio.gather(
-            client.get_campaign(cid),
-            client.list_campaign_streams(cid),
-        )
-        return cid, cmp_raw, streams_raw
+        cmp_raw, streams_raw = await asyncio.gather(client.get_campaign(cid), client.list_campaign_streams(cid))
+        return (cid, cmp_raw, streams_raw)
 
-    try:
-        fetched = await gather_bounded([_fetch_campaign_with_streams(cid) for cid in unique_cids], limit=8)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    fetched = await gather_bounded([_fetch_campaign_with_streams(cid) for cid in unique_cids], limit=8)
     plan: list[tuple[BulkStreamUpdateItem, dict[str, Any]]] = []
     for cid, cmp_raw, streams_raw in fetched:
         cname = str(cmp_raw.get("name") or f"Campaign #{cid}") if isinstance(cmp_raw, dict) else f"Campaign #{cid}"
@@ -801,13 +647,11 @@ async def collect_stream_update_plan(
             schema_name = str(stream.get("schema") or "")
             old_url = str(stream.get("action_payload") or "") if schema_name != "landings" else None
             old_countries = extract_country_codes(stream)
-
             update_body: dict[str, Any] = {}
             new_url = old_url
-            if payload.redirect_url and schema_name != "landings" and old_url != payload.redirect_url:
+            if payload.redirect_url and schema_name != "landings" and (old_url != payload.redirect_url):
                 update_body["action_payload"] = payload.redirect_url
                 new_url = payload.redirect_url
-
             new_countries = list(old_countries)
             if payload.add_countries or payload.remove_countries:
                 if old_countries or schema_name != "landings":
@@ -817,7 +661,6 @@ async def collect_stream_update_plan(
                     new_countries = [c for c in new_countries if c not in payload.remove_countries]
                     if new_countries != old_countries:
                         update_body["filters"] = build_updated_country_filters(stream, new_countries)
-
             if update_body:
                 plan.append(
                     (
@@ -840,9 +683,7 @@ async def collect_stream_update_plan(
 
 
 async def apply_bulk_stream_update_service(
-    payload: BulkStreamUpdateRequest,
-    db: Session,
-    client: KeitaroClientProtocol,
+    payload: BulkStreamUpdateRequest, db: Session, client: KeitaroClientProtocol
 ) -> BulkStreamUpdateApplyResponse:
     """Применяет массовое обновление URL редиректа и/или GEO-фильтров потоков."""
     plan = await collect_stream_update_plan(payload, client)
@@ -873,12 +714,7 @@ async def apply_bulk_stream_update_service(
             "failed": failed,
         },
     )
-    return BulkStreamUpdateApplyResponse(
-        total=len(results),
-        succeeded=succeeded,
-        failed=failed,
-        results=results,
-    )
+    return BulkStreamUpdateApplyResponse(total=len(results), succeeded=succeeded, failed=failed, results=results)
 
 
 def _parse_campaign_ids_param(campaign_ids: str | None) -> set[int] | None:
@@ -896,26 +732,16 @@ def _parse_campaign_ids_param(campaign_ids: str | None) -> set[int] | None:
         else:
             parsed.add(int(part))
     if invalid:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Некорректные ID кампаний в campaign_ids: {', '.join(invalid)}",
-        )
+        raise ValidationAppError(f"Некорректные ID кампаний в campaign_ids: {', '.join(invalid)}")
     return parsed or None
 
 
 async def export_campaigns_service(
-    fmt: Literal["json", "csv"],
-    campaign_ids: str | None,
-    client: KeitaroClientProtocol,
+    fmt: Literal["json", "csv"], campaign_ids: str | None, client: KeitaroClientProtocol
 ) -> Response:
     """Экспортирует конфигурации кампаний и их потоков в JSON или CSV (бэкап/перенос)."""
     allowed_ids = _parse_campaign_ids_param(campaign_ids)
-
-    try:
-        all_campaigns = await fetch_all_campaigns(client)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
+    all_campaigns = await fetch_all_campaigns(client)
     campaigns = [row for row in all_campaigns if allowed_ids is None or int(row["id"]) in allowed_ids]
 
     async def _fetch_streams_for_export(cmp_row: dict[str, Any]) -> dict[str, Any]:
@@ -928,7 +754,6 @@ async def export_campaigns_service(
         return {"campaign": cmp_row, "streams": streams}
 
     exported = await gather_bounded([_fetch_streams_for_export(c) for c in campaigns], limit=8)
-
     if fmt == "json":
         content = json.dumps(exported, ensure_ascii=False, indent=2)
         return Response(
@@ -936,7 +761,6 @@ async def export_campaigns_service(
             media_type="application/json; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="keitaro-campaigns-export.json"'},
         )
-
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(

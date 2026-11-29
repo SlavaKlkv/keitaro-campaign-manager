@@ -2,12 +2,12 @@
 
 from typing import Any, cast
 
-from fastapi import HTTPException
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import database
+from app.exceptions import BadRequestError, NotFoundError
 from app.keitaro import KeitaroClientProtocol, KeitaroError
 from app.models import OperationLog
 from app.schemas import CampaignDiffRequest
@@ -115,17 +115,17 @@ async def test_diff_detects_every_drift_kind() -> None:
 
 async def test_diff_reference_not_found_and_upstream_errors() -> None:
     req = CampaignDiffRequest(reference_campaign_id=REF, target_campaign_ids=[20])
-    with pytest.raises(HTTPException) as nf:
+    with pytest.raises(NotFoundError) as nf:
         await diff_campaigns_service(req, cast(KeitaroClientProtocol, FakeClient({}, {})))
     assert nf.value.status_code == 404
 
-    with pytest.raises(HTTPException) as up:
+    with pytest.raises(KeitaroError) as up:
         await diff_campaigns_service(
             req, cast(KeitaroClientProtocol, FakeClient({REF: {"id": REF}}, {}, fail_offers=True))
         )
     assert up.value.status_code == 502
 
-    with pytest.raises(HTTPException) as tgt:
+    with pytest.raises(KeitaroError) as tgt:
         await diff_campaigns_service(
             req, cast(KeitaroClientProtocol, FakeClient({REF: {"id": REF}}, {}, fail_get={20}))
         )
@@ -179,13 +179,13 @@ async def test_align_updates_landings_and_reports_partial_failures(db_session: S
 
 async def test_align_requires_landings_in_reference(db_session: Session) -> None:
     req = CampaignDiffRequest(reference_campaign_id=REF, target_campaign_ids=[20])
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(BadRequestError) as exc:
         await align_campaigns_service(
             req, db_session, cast(KeitaroClientProtocol, FakeClient({}, {REF: [_redirect(1, 1, "u")]}))
         )
     assert exc.value.status_code == 400
 
-    with pytest.raises(HTTPException) as up:
+    with pytest.raises(KeitaroError) as up:
         await align_campaigns_service(
             req, db_session, cast(KeitaroClientProtocol, FakeClient({}, {}, fail_offers=True))
         )
