@@ -1,14 +1,30 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type {
+  BulkCampaignCleanupPreviewResponse,
+  BulkCampaignCleanupApplyResponse,
   BulkCampaignCreateItem,
   BulkCampaignCreateResponse,
+  BulkCampaignStateResponse,
+  BulkDomainSwapApplyResponse,
+  BulkDomainSwapPreviewResponse,
   BulkOfferReplaceApplyResponse,
   BulkOfferReplacePreviewResponse,
+  CampaignHealthSummary,
   CampaignSummary,
   CloneGeosResponse,
   MetaResponse,
+  OfferUsageResponse,
 } from "../types";
+
+type BulkTab =
+  | "create"
+  | "clone"
+  | "replace"
+  | "state"
+  | "domain"
+  | "inspector"
+  | "cleanup";
 
 interface BulkOperationsProps {
   meta: MetaResponse | null;
@@ -65,9 +81,13 @@ function parseBulkLines(raw: string): {
   return { items, error: null };
 }
 
-/** Массовые операции для байеров: Bulk Create, Clone to GEOs, Bulk Offer Replace. */
+/** Массовые операции для байеров: Bulk Create, Clone, Offer Replace, State, Domain Swap, Inspector, Cleanup. */
 export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
+  const [bulkTab, setBulkTab] = useState<BulkTab>("create");
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
+  const [campaignsHealth, setCampaignsHealth] = useState<
+    Record<string, CampaignHealthSummary>
+  >({});
 
   // --- 1. Bulk Create ---
   const [bulkText, setBulkText] = useState(
@@ -101,10 +121,50 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
   const [replaceApplyResult, setReplaceApplyResult] =
     useState<BulkOfferReplaceApplyResponse | null>(null);
 
+  // --- 4. Массовое включение/пауза ---
+  const [selectedStateIds, setSelectedStateIds] = useState<number[]>([]);
+  const [stateGroupFilter, setStateGroupFilter] = useState<string>("");
+  const [stateBusy, setStateBusy] = useState(false);
+  const [stateError, setStateError] = useState<string | null>(null);
+  const [stateResult, setStateResult] =
+    useState<BulkCampaignStateResponse | null>(null);
+
+  // --- 5. Массовая замена домена (Bulk Domain Swap) ---
+  const [srcDomainId, setSrcDomainId] = useState<string>("");
+  const [dstDomainId, setDstDomainId] = useState<string>("");
+  const [domainBusy, setDomainBusy] = useState(false);
+  const [domainError, setDomainError] = useState<string | null>(null);
+  const [domainPreview, setDomainPreview] =
+    useState<BulkDomainSwapPreviewResponse | null>(null);
+  const [domainResult, setDomainResult] =
+    useState<BulkDomainSwapApplyResponse | null>(null);
+
+  // --- 6. Инспектор оффера ---
+  const [inspectOfferId, setInspectOfferId] = useState<string>("");
+  const [inspectBusy, setInspectBusy] = useState(false);
+  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [inspectResult, setInspectResult] = useState<OfferUsageResponse | null>(
+    null
+  );
+
+  // --- 7. Массовая уборка тестовых кампаний ---
+  const [cleanupPrefix, setCleanupPrefix] = useState<string>("test_");
+  const [cleanupSelectedIds, setCleanupSelectedIds] = useState<number[]>([]);
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [cleanupError, setCleanupError] = useState<string | null>(null);
+  const [cleanupPreview, setCleanupPreview] =
+    useState<BulkCampaignCleanupPreviewResponse | null>(null);
+  const [cleanupResult, setCleanupResult] =
+    useState<BulkCampaignCleanupApplyResponse | null>(null);
+
   const loadCampaigns = useCallback(async () => {
     try {
-      const list = await api.listCampaigns();
+      const [list, healthMap] = await Promise.all([
+        api.listCampaigns(),
+        api.getCampaignsHealth().catch(() => ({})),
+      ]);
       setCampaigns(list);
+      setCampaignsHealth(healthMap);
       setCloneCampaignId((prev) =>
         prev && list.some((c) => String(c.id) === prev)
           ? prev
@@ -138,7 +198,32 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
     if (!targetOfferId && meta.offers.length > 1) {
       setTargetOfferId(String(meta.offers[1].id));
     }
-  }, [meta, domainId, groupId, trafficSourceId, sourceOfferId, targetOfferId]);
+    if (!inspectOfferId && meta.offers.length > 0) {
+      setInspectOfferId(String(meta.offers[0].id));
+    }
+    if (!srcDomainId && meta.domains.length > 0) {
+      setSrcDomainId(String(meta.domains[0].id));
+    }
+    if (!dstDomainId && meta.domains.length > 1) {
+      setDstDomainId(String(meta.domains[1].id));
+    } else if (!dstDomainId && meta.domains.length > 0) {
+      setDstDomainId(String(meta.domains[0].id));
+    }
+    if (meta.campaign_name_prefix && cleanupPrefix === "test_") {
+      setCleanupPrefix(meta.campaign_name_prefix);
+    }
+  }, [
+    meta,
+    domainId,
+    groupId,
+    trafficSourceId,
+    sourceOfferId,
+    targetOfferId,
+    inspectOfferId,
+    srcDomainId,
+    dstDomainId,
+    cleanupPrefix,
+  ]);
 
   const handleBulkCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -239,9 +324,170 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
     }
   };
 
+  const toggleStateSelection = (cid: number) => {
+    setSelectedStateIds((prev) =>
+      prev.includes(cid) ? prev.filter((id) => id !== cid) : [...prev, cid]
+    );
+  };
+
+  const handleBulkState = async (action: "enable" | "disable") => {
+    if (selectedStateIds.length === 0) return;
+    setStateBusy(true);
+    setStateError(null);
+    setStateResult(null);
+    try {
+      const res = await api.bulkUpdateCampaignState(selectedStateIds, action);
+      setStateResult(res);
+      void loadCampaigns();
+    } catch (err) {
+      setStateError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось обновить статусы кампаний"
+      );
+    } finally {
+      setStateBusy(false);
+    }
+  };
+
+  const handlePreviewDomainSwap = async () => {
+    setDomainBusy(true);
+    setDomainError(null);
+    setDomainPreview(null);
+    setDomainResult(null);
+    try {
+      const res = await api.previewBulkDomainSwap({
+        source_domain_id: Number(srcDomainId),
+        target_domain_id: Number(dstDomainId),
+      });
+      setDomainPreview(res);
+    } catch (err) {
+      setDomainError(
+        err instanceof Error ? err.message : "Ошибка предпросмотра смены домена"
+      );
+    } finally {
+      setDomainBusy(false);
+    }
+  };
+
+  const handleApplyDomainSwap = async () => {
+    setDomainBusy(true);
+    setDomainError(null);
+    try {
+      const res = await api.applyBulkDomainSwap({
+        source_domain_id: Number(srcDomainId),
+        target_domain_id: Number(dstDomainId),
+      });
+      setDomainResult(res);
+      setDomainPreview(null);
+      void loadCampaigns();
+    } catch (err) {
+      setDomainError(
+        err instanceof Error ? err.message : "Ошибка применения смены домена"
+      );
+    } finally {
+      setDomainBusy(false);
+    }
+  };
+
+  const handleInspectOffer = async () => {
+    if (!inspectOfferId) return;
+    setInspectBusy(true);
+    setInspectError(null);
+    setInspectResult(null);
+    try {
+      const res = await api.getOfferUsage(Number(inspectOfferId));
+      setInspectResult(res);
+    } catch (err) {
+      setInspectError(
+        err instanceof Error ? err.message : "Не удалось проверить оффер"
+      );
+    } finally {
+      setInspectBusy(false);
+    }
+  };
+
+  const handlePreviewCleanup = async () => {
+    setCleanupBusy(true);
+    setCleanupError(null);
+    setCleanupPreview(null);
+    setCleanupResult(null);
+    try {
+      const res = await api.previewBulkCleanup(cleanupPrefix.trim());
+      setCleanupPreview(res);
+      setCleanupSelectedIds(res.matched_campaigns.map((c) => c.campaign_id));
+    } catch (err) {
+      setCleanupError(
+        err instanceof Error
+          ? err.message
+          : "Ошибка поиска кампаний для удаления"
+      );
+    } finally {
+      setCleanupBusy(false);
+    }
+  };
+
+  const handleApplyCleanup = async () => {
+    if (cleanupSelectedIds.length === 0) return;
+    if (
+      !window.confirm(
+        `Удалить ${cleanupSelectedIds.length} кампаний с префиксом «${cleanupPrefix.trim()}» из Keitaro?`
+      )
+    ) {
+      return;
+    }
+    setCleanupBusy(true);
+    setCleanupError(null);
+    try {
+      const res = await api.applyBulkCleanup(
+        cleanupPrefix.trim(),
+        cleanupSelectedIds
+      );
+      setCleanupResult(res);
+      setCleanupPreview(null);
+      void loadCampaigns();
+    } catch (err) {
+      setCleanupError(
+        err instanceof Error ? err.message : "Ошибка массового удаления"
+      );
+    } finally {
+      setCleanupBusy(false);
+    }
+  };
+
   return (
     <div className="stack">
+      <div
+        className="nav-tabs"
+        role="tablist"
+        aria-label="Инструменты массовых операций"
+      >
+        {(
+          [
+            ["create", "Bulk Create"],
+            ["clone", "Clone to GEOs"],
+            ["replace", "Замена оффера"],
+            ["state", "Статус кампаний"],
+            ["domain", "Смена домена"],
+            ["inspector", "Инспектор оффера"],
+            ["cleanup", "Уборка тестовых"],
+          ] as [BulkTab, string][]
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={bulkTab === key}
+            className={`nav-tab ${bulkTab === key ? "active" : ""}`}
+            onClick={() => setBulkTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {/* 1. Bulk Create */}
+      {bulkTab === "create" && (
       <section className="card">
         <div className="card-head">
           <div>
@@ -405,8 +651,10 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
           </div>
         )}
       </section>
+      )}
 
       {/* 2. Clone to GEOs */}
+      {bulkTab === "clone" && (
       <section className="card">
         <div className="card-head">
           <div>
@@ -525,8 +773,10 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
           </div>
         )}
       </section>
+      )}
 
       {/* 3. Bulk Offer Replace */}
+      {bulkTab === "replace" && (
       <section className="card">
         <div className="card-head">
           <div>
@@ -696,6 +946,568 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
           </div>
         )}
       </section>
+      )}
+
+      {/* 4. Массовое включение / пауза кампаний */}
+      {bulkTab === "state" && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <p className="eyebrow">Статус трафика</p>
+              <h2 className="page-title">Массовое включение и пауза кампаний</h2>
+              <p className="muted-copy">
+                Выберите кампании вручную, по группе или с ошибками Health
+                Audit и переведите в нужный статус через{" "}
+                <code>/enable</code> и <code>/disable</code>.
+              </p>
+            </div>
+          </div>
+
+          <div className="btn-row" style={{ marginBottom: "0.875rem" }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setSelectedStateIds(campaigns.map((c) => c.id))}
+            >
+              Выбрать все ({campaigns.length})
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                setSelectedStateIds(
+                  campaigns
+                    .filter(
+                      (c) => campaignsHealth[String(c.id)]?.status === "error"
+                    )
+                    .map((c) => c.id)
+                )
+              }
+            >
+              С ошибками Health
+            </button>
+            <select
+              aria-label="Выбрать кампании по группе"
+              value={stateGroupFilter}
+              onChange={(e) => {
+                const gid = e.target.value;
+                setStateGroupFilter(gid);
+                if (gid) {
+                  setSelectedStateIds(
+                    campaigns
+                      .filter((c) => String(c.group_id ?? "") === gid)
+                      .map((c) => c.id)
+                  );
+                }
+              }}
+              style={{ width: "auto" }}
+            >
+              <option value="">По группе…</option>
+              {meta?.groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setSelectedStateIds([])}
+            >
+              Сбросить
+            </button>
+          </div>
+
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th style={{ width: "3rem" }}></th>
+                  <th>Кампания</th>
+                  <th>Группа</th>
+                  <th>Статус</th>
+                  <th>Health</th>
+                </tr>
+              </thead>
+              <tbody>
+                {campaigns.map((c) => {
+                  const checked = selectedStateIds.includes(c.id);
+                  const h = campaignsHealth[String(c.id)];
+                  return (
+                    <tr key={c.id}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          aria-label={`Выбрать кампанию ${c.name}`}
+                          onChange={() => toggleStateSelection(c.id)}
+                        />
+                      </td>
+                      <td>
+                        <span className="mono-id">#{c.id}</span> · {c.name}
+                      </td>
+                      <td>{c.group || "—"}</td>
+                      <td>
+                        <span
+                          className={`status-badge ${
+                            c.state === "disabled"
+                              ? "status-warning"
+                              : "status-success"
+                          }`}
+                        >
+                          {c.state === "disabled" ? "Paused" : "Active"}
+                        </span>
+                      </td>
+                      <td>
+                        {h ? (
+                          <span
+                            className={`status-badge ${
+                              h.status === "ok"
+                                ? "status-success"
+                                : h.status === "warning"
+                                  ? "status-warning"
+                                  : "status-danger"
+                            }`}
+                          >
+                            {h.status === "ok"
+                              ? "OK"
+                              : `${h.issues.length} пробл.`}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="btn-row" style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={stateBusy || selectedStateIds.length === 0}
+              onClick={() => void handleBulkState("enable")}
+            >
+              Включить ({selectedStateIds.length})
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={stateBusy || selectedStateIds.length === 0}
+              onClick={() => void handleBulkState("disable")}
+            >
+              На паузу ({selectedStateIds.length})
+            </button>
+          </div>
+
+          {stateError && (
+            <div
+              className="alert alert-danger"
+              style={{ marginTop: "0.875rem" }}
+              role="alert"
+            >
+              {stateError}
+            </div>
+          )}
+          {stateResult && (
+            <div
+              className="alert alert-success"
+              style={{ marginTop: "0.875rem" }}
+              role="status"
+            >
+              Статус ({stateResult.action}): успешно {stateResult.succeeded} из{" "}
+              {stateResult.total} (ошибок: {stateResult.failed})
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 5. Массовая смена домена */}
+      {bulkTab === "domain" && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <p className="eyebrow">Замена паркованного домена</p>
+              <h2 className="page-title">Bulk Domain Swap</h2>
+              <p className="muted-copy">
+                Переключает все кампании со старого или забаненного домена на
+                новый через <code>PUT /campaigns/&#123;id&#125;</code>.
+              </p>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="swap-src-domain">Исходный домен</label>
+              <select
+                id="swap-src-domain"
+                value={srcDomainId}
+                onChange={(e) => setSrcDomainId(e.target.value)}
+                disabled={!meta}
+              >
+                {meta?.domains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} (#{d.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label htmlFor="swap-dst-domain">Целевой домен</label>
+              <select
+                id="swap-dst-domain"
+                value={dstDomainId}
+                onChange={(e) => setDstDomainId(e.target.value)}
+                disabled={!meta}
+              >
+                {meta?.domains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} (#{d.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="btn-row" style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={domainBusy || !srcDomainId || !dstDomainId}
+              onClick={() => void handlePreviewDomainSwap()}
+            >
+              {domainBusy ? "Расчёт…" : "Предпросмотр"}
+            </button>
+            {domainPreview && domainPreview.affected_campaigns.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={domainBusy}
+                onClick={() => void handleApplyDomainSwap()}
+              >
+                Заменить домен ({domainPreview.affected_campaigns.length} камп.)
+              </button>
+            )}
+          </div>
+
+          {domainError && (
+            <div
+              className="alert alert-danger"
+              style={{ marginTop: "0.875rem" }}
+              role="alert"
+            >
+              {domainError}
+            </div>
+          )}
+
+          {domainPreview && (
+            <div className="stack" style={{ marginTop: "1rem" }}>
+              {domainPreview.affected_campaigns.length === 0 ? (
+                <p className="muted-copy">
+                  Кампаний на выбранном домене не найдено.
+                </p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Кампания</th>
+                        <th>Старый домен</th>
+                        <th>Новый домен</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {domainPreview.affected_campaigns.map((item) => (
+                        <tr key={item.campaign_id}>
+                          <td>
+                            #{item.campaign_id} · {item.campaign_name}
+                          </td>
+                          <td>{item.old_domain_name || "—"}</td>
+                          <td>
+                            <strong>{item.new_domain_name}</strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {domainResult && (
+            <div
+              className="alert alert-success"
+              style={{ marginTop: "1rem" }}
+              role="status"
+            >
+              Домен заменён у {domainResult.succeeded} из {domainResult.total}{" "}
+              кампаний (ошибок: {domainResult.failed}).
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 6. Инспектор оффера */}
+      {bulkTab === "inspector" && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <p className="eyebrow">Аудит использования</p>
+              <h2 className="page-title">
+                Инспектор оффера («Где используется оффер»)
+              </h2>
+              <p className="muted-copy">
+                Показывает все кампании и потоки, в которых сейчас участвует
+                выбранный оффер, его долю и статус.
+              </p>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="field field-span-2">
+              <label htmlFor="inspect-offer">Оффер</label>
+              <select
+                id="inspect-offer"
+                value={inspectOfferId}
+                onChange={(e) => setInspectOfferId(e.target.value)}
+                disabled={!meta}
+              >
+                {meta?.offers.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    #{o.id} · {o.name} ({o.state || "active"})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="btn-row" style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={inspectBusy || !inspectOfferId}
+              onClick={() => void handleInspectOffer()}
+            >
+              {inspectBusy ? "Поиск…" : "Найти использования"}
+            </button>
+            {inspectOfferId && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setSourceOfferId(inspectOfferId);
+                  setBulkTab("replace");
+                }}
+              >
+                Перейти к Bulk Offer Replace →
+              </button>
+            )}
+          </div>
+
+          {inspectError && (
+            <div
+              className="alert alert-danger"
+              style={{ marginTop: "0.875rem" }}
+              role="alert"
+            >
+              {inspectError}
+            </div>
+          )}
+
+          {inspectResult && (
+            <div className="stack" style={{ marginTop: "1rem" }}>
+              <div className="alert alert-success">
+                Оффер #{inspectResult.offer.id} «{inspectResult.offer.name}»:
+                найден в {inspectResult.total_campaigns} кампаниях,{" "}
+                {inspectResult.total_streams} потоках.
+              </div>
+              {inspectResult.usages.length > 0 && (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Кампания</th>
+                        <th>Поток</th>
+                        <th>Доля</th>
+                        <th>Статус оффера</th>
+                        <th>Действие</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {inspectResult.usages.map((u) => (
+                        <tr key={`${u.campaign_id}-${u.stream_id}`}>
+                          <td>
+                            #{u.campaign_id} · {u.campaign_name}
+                          </td>
+                          <td>
+                            #{u.stream_id} · {u.stream_name}
+                          </td>
+                          <td>
+                            <strong>{u.share}%</strong>
+                          </td>
+                          <td>
+                            <span
+                              className={`status-badge ${
+                                u.offer_state === "active"
+                                  ? "status-success"
+                                  : "status-warning"
+                              }`}
+                            >
+                              {u.offer_state}
+                            </span>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => onOpenInEditor(u.campaign_id)}
+                            >
+                              Открыть в редакторе
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 7. Массовая уборка тестовых кампаний */}
+      {bulkTab === "cleanup" && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <p className="eyebrow">Очистка стенда</p>
+              <h2 className="page-title">
+                Массовая уборка тестовых кампаний
+              </h2>
+              <p className="muted-copy">
+                Находит кампании, чьё имя начинается с указанного префикса,
+                показывает список перед удалением и удаляет только выбранные.
+              </p>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="field field-span-2">
+              <label htmlFor="cleanup-prefix">Префикс имени кампаний</label>
+              <input
+                id="cleanup-prefix"
+                type="text"
+                value={cleanupPrefix}
+                onChange={(e) => setCleanupPrefix(e.target.value)}
+                placeholder="test_"
+              />
+            </div>
+          </div>
+
+          <div className="btn-row" style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={cleanupBusy || !cleanupPrefix.trim()}
+              onClick={() => void handlePreviewCleanup()}
+            >
+              {cleanupBusy ? "Поиск…" : "Найти по префиксу"}
+            </button>
+            {cleanupPreview && cleanupSelectedIds.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={cleanupBusy}
+                onClick={() => void handleApplyCleanup()}
+              >
+                Удалить выбранные ({cleanupSelectedIds.length})
+              </button>
+            )}
+          </div>
+
+          {cleanupError && (
+            <div
+              className="alert alert-danger"
+              style={{ marginTop: "0.875rem" }}
+              role="alert"
+            >
+              {cleanupError}
+            </div>
+          )}
+
+          {cleanupPreview && (
+            <div className="stack" style={{ marginTop: "1rem" }}>
+              {cleanupPreview.matched_campaigns.length === 0 ? (
+                <p className="muted-copy">
+                  Кампаний с префиксом «{cleanupPreview.prefix}» не найдено.
+                </p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: "3rem" }}></th>
+                        <th>Кампания</th>
+                        <th>Группа</th>
+                        <th>Статус</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cleanupPreview.matched_campaigns.map((c) => {
+                        const checked = cleanupSelectedIds.includes(
+                          c.campaign_id
+                        );
+                        return (
+                          <tr key={c.campaign_id}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                aria-label={`Удалить ${c.campaign_name}`}
+                                onChange={() =>
+                                  setCleanupSelectedIds((prev) =>
+                                    prev.includes(c.campaign_id)
+                                      ? prev.filter(
+                                          (id) => id !== c.campaign_id
+                                        )
+                                      : [...prev, c.campaign_id]
+                                  )
+                                }
+                              />
+                            </td>
+                            <td>
+                              #{c.campaign_id} · {c.campaign_name}
+                            </td>
+                            <td>{c.group || "—"}</td>
+                            <td>{c.state || "—"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {cleanupResult && (
+            <div
+              className="alert alert-success"
+              style={{ marginTop: "1rem" }}
+              role="status"
+            >
+              Удалено кампаний: {cleanupResult.succeeded} из{" "}
+              {cleanupResult.total} (ошибок: {cleanupResult.failed}).
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

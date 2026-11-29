@@ -6,18 +6,14 @@ import type {
   CampaignSummary,
   MetaResponse,
   OfferItem,
-  OfferStatsItem,
   PendingRollback,
-  StatsPeriod,
   StreamFilterItem,
   StreamInfo,
 } from "../types";
 import {
   isStreamDraftDirty,
-  rebalanceByPerformance,
   recalculateDraftShares,
   type DraftOffer,
-  type OfferPerformanceMetric,
 } from "../utils/weights";
 
 interface CampaignEditorProps {
@@ -86,13 +82,7 @@ function toDraftOffers(
   return current;
 }
 
-const PERIOD_LABELS: Record<StatsPeriod, string> = {
-  today: "Сегодня",
-  "7d": "7 дней",
-  "30d": "30 дней",
-};
-
-/** Редактор существующей кампании: потоки, аналитика, аудит здоровья, ребалансировка, PUSH TO KT. */
+/** Редактор существующей кампании: потоки, аудит здоровья, доли и PUSH TO KT. */
 export function CampaignEditor({
   meta,
   initialCampaignId,
@@ -116,16 +106,44 @@ export function CampaignEditor({
   const [streamsError, setStreamsError] = useState<string | null>(null);
   const [showAllOffers, setShowAllOffers] = useState(true);
 
-  const [period, setPeriod] = useState<StatsPeriod>("7d");
-  const [statsLoading, setStatsLoading] = useState(false);
-  const [statsError, setStatsError] = useState<string | null>(null);
-  const [statsByOffer, setStatsByOffer] = useState<
-    Record<number, OfferStatsItem>
-  >({});
-  const [minClicks, setMinClicks] = useState<number>(30);
-
   const [streamStates, setStreamStates] = useState<Record<number, StreamState>>(
     {}
+  );
+
+  // Редактирование параметров кампании (PUT /campaigns/{id}) и статус
+  const [campaignBusy, setCampaignBusy] = useState(false);
+  const [campaignActionError, setCampaignActionError] = useState<string | null>(
+    null
+  );
+  const [campaignActionSuccess, setCampaignActionSuccess] = useState<
+    string | null
+  >(null);
+  const [editCampaignOpen, setEditCampaignOpen] = useState(false);
+  const [editCmpName, setEditCmpName] = useState("");
+  const [editCmpDomainId, setEditCmpDomainId] = useState("");
+  const [editCmpGroupId, setEditCmpGroupId] = useState("");
+  const [editCmpSourceId, setEditCmpSourceId] = useState("");
+
+  // Добавление нового потока
+  const [addStreamOpen, setAddStreamOpen] = useState(false);
+  const [newStreamType, setNewStreamType] = useState<"geo_redirect" | "offers">(
+    "geo_redirect"
+  );
+  const [newStreamName, setNewStreamName] = useState("Geo DE");
+  const [newStreamGeos, setNewStreamGeos] = useState("DE");
+  const [newStreamRedirectUrl, setNewStreamRedirectUrl] = useState(
+    "https://google.com"
+  );
+  const [newStreamOfferId, setNewStreamOfferId] = useState("");
+  const [newStreamBusy, setNewStreamBusy] = useState(false);
+
+  // Редактирование потока (название, GEO, URL редиректа)
+  const [editingStreamId, setEditingStreamId] = useState<number | null>(null);
+  const [editStreamName, setEditStreamName] = useState("");
+  const [editStreamGeos, setEditStreamGeos] = useState("");
+  const [editStreamRedirectUrl, setEditStreamRedirectUrl] = useState("");
+  const [streamActionBusyId, setStreamActionBusyId] = useState<number | null>(
+    null
   );
 
   const loadCampaigns = useCallback(async () => {
@@ -161,30 +179,6 @@ export function CampaignEditor({
       setSelectedCampaignId(initialCampaignId);
     }
   }, [initialCampaignId]);
-
-  const fetchStats = useCallback(
-    async (campaignId: number, targetPeriod: StatsPeriod) => {
-      setStatsLoading(true);
-      setStatsError(null);
-      try {
-        const resp = await api.getCampaignStats(campaignId, targetPeriod);
-        const mapped: Record<number, OfferStatsItem> = {};
-        for (const item of resp.offers) {
-          mapped[item.offer_id] = item;
-        }
-        setStatsByOffer(mapped);
-      } catch (err) {
-        setStatsError(
-          err instanceof Error
-            ? err.message
-            : "Не удалось загрузить статистику офферов"
-        );
-      } finally {
-        setStatsLoading(false);
-      }
-    },
-    []
-  );
 
   const fetchStreamsFromKt = useCallback(async (campaignId: number) => {
     setStreamsLoading(true);
@@ -231,15 +225,29 @@ export function CampaignEditor({
 
   useEffect(() => {
     if (selectedCampaignId !== null) {
+      setEditCampaignOpen(false);
+      setEditingStreamId(null);
+      setCampaignActionError(null);
+      setCampaignActionSuccess(null);
       void fetchStreamsFromKt(selectedCampaignId);
     }
   }, [selectedCampaignId, fetchStreamsFromKt]);
 
   useEffect(() => {
-    if (selectedCampaignId !== null) {
-      void fetchStats(selectedCampaignId, period);
-    }
-  }, [selectedCampaignId, period, fetchStats]);
+    if (!meta || newStreamOfferId || meta.offers.length === 0) return;
+    setNewStreamOfferId(String(meta.offers[0].id));
+  }, [meta, newStreamOfferId]);
+
+  useEffect(() => {
+    if (!streamsData?.campaign) return;
+    const c = streamsData.campaign;
+    setEditCmpName(c.name || "");
+    setEditCmpDomainId(c.domain_id ? String(c.domain_id) : "");
+    setEditCmpGroupId(c.group_id ? String(c.group_id) : "");
+    setEditCmpSourceId(
+      c.traffic_source_id ? String(c.traffic_source_id) : ""
+    );
+  }, [streamsData]);
 
   // Применяем откат к снимку из журнала в черновик соответствующего потока
   useEffect(() => {
@@ -329,21 +337,6 @@ export function CampaignEditor({
     () => Object.values(streamStates).some((s) => s.pushing),
     [streamStates]
   );
-
-  const metricsMap = useMemo(() => {
-    const res: Record<number, OfferPerformanceMetric> = {};
-    for (const [k, v] of Object.entries(statsByOffer)) {
-      res[Number(k)] = {
-        offer_id: v.offer_id,
-        clicks: v.clicks,
-        conversions: v.conversions,
-        cr: v.cr,
-        epc: v.epc,
-        revenue: v.revenue,
-      };
-    }
-    return res;
-  }, [statsByOffer]);
 
   const updateStreamDraft = (
     streamId: number,
@@ -453,24 +446,6 @@ export function CampaignEditor({
     });
   };
 
-  const handleRebalanceStream = (streamId: number) => {
-    setStreamStates((prev) => {
-      const current = prev[streamId];
-      if (!current || current.pushing) return prev;
-      const res = rebalanceByPerformance(current.draft, metricsMap, minClicks);
-      return {
-        ...prev,
-        [streamId]: {
-          ...current,
-          draft: res.offers,
-          validationError: res.error,
-          pushError: null,
-          pushSuccess: null,
-        },
-      };
-    });
-  };
-
   const handleCancelDraft = (streamId: number) => {
     setStreamStates((prev) => {
       const current = prev[streamId];
@@ -555,20 +530,252 @@ export function CampaignEditor({
 
   const activeHealth = streamsData?.health;
 
+  const parseGeoList = (raw: string): string[] =>
+    raw
+      .split(/[\s,;]+/)
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+
+  const handleToggleCampaignState = async () => {
+    if (!streamsData?.campaign) return;
+    const cmp = streamsData.campaign;
+    const isDisabled = cmp.state === "disabled";
+    setCampaignBusy(true);
+    setCampaignActionError(null);
+    setCampaignActionSuccess(null);
+    try {
+      const res = isDisabled
+        ? await api.enableCampaign(cmp.id)
+        : await api.disableCampaign(cmp.id);
+      setStreamsData((prev) =>
+        prev
+          ? { ...prev, campaign: { ...prev.campaign, state: res.state } }
+          : prev
+      );
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === cmp.id ? { ...c, state: res.state } : c))
+      );
+      setCampaignActionSuccess(
+        res.state === "active"
+          ? "Кампания включена"
+          : "Кампания поставлена на паузу"
+      );
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось изменить статус кампании"
+      );
+    } finally {
+      setCampaignBusy(false);
+    }
+  };
+
+  const handleSaveCampaignMeta = async () => {
+    if (!streamsData?.campaign) return;
+    setCampaignBusy(true);
+    setCampaignActionError(null);
+    setCampaignActionSuccess(null);
+    try {
+      const updated = await api.updateCampaign(streamsData.campaign.id, {
+        name: editCmpName.trim(),
+        domain_id: editCmpDomainId ? Number(editCmpDomainId) : undefined,
+        group_id: editCmpGroupId ? Number(editCmpGroupId) : undefined,
+        traffic_source_id: editCmpSourceId
+          ? Number(editCmpSourceId)
+          : undefined,
+      });
+      setStreamsData((prev) =>
+        prev ? { ...prev, campaign: updated } : prev
+      );
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === updated.id ? updated : c))
+      );
+      setEditCampaignOpen(false);
+      setCampaignActionSuccess("Параметры кампании обновлены");
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось обновить параметры кампании"
+      );
+    } finally {
+      setCampaignBusy(false);
+    }
+  };
+
+  const handleCreateStream = async () => {
+    if (!selectedCampaignId) return;
+    setNewStreamBusy(true);
+    setCampaignActionError(null);
+    setCampaignActionSuccess(null);
+    try {
+      const geos = parseGeoList(newStreamGeos);
+      await api.createStream(selectedCampaignId, {
+        name: newStreamName.trim(),
+        stream_type: newStreamType,
+        country_codes: geos,
+        redirect_url:
+          newStreamType === "geo_redirect"
+            ? newStreamRedirectUrl.trim() || undefined
+            : undefined,
+        offer_id:
+          newStreamType === "offers" ? Number(newStreamOfferId) : undefined,
+      });
+      setAddStreamOpen(false);
+      setCampaignActionSuccess("Новый поток создан");
+      void fetchStreamsFromKt(selectedCampaignId);
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error ? err.message : "Не удалось создать поток"
+      );
+    } finally {
+      setNewStreamBusy(false);
+    }
+  };
+
+  const handleToggleStreamState = async (stream: StreamInfo) => {
+    if (!selectedCampaignId) return;
+    const isDisabled = stream.state === "disabled";
+    setStreamActionBusyId(stream.id);
+    setCampaignActionError(null);
+    try {
+      const res = isDisabled
+        ? await api.enableStream(selectedCampaignId, stream.id)
+        : await api.disableStream(selectedCampaignId, stream.id);
+      setStreamsData((prev) =>
+        prev
+          ? {
+              ...prev,
+              streams: prev.streams.map((s) =>
+                s.id === stream.id ? { ...s, state: res.state } : s
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error ? err.message : "Не удалось изменить статус потока"
+      );
+    } finally {
+      setStreamActionBusyId(null);
+    }
+  };
+
+  const openStreamEdit = (stream: StreamInfo) => {
+    const countryFilter = stream.filters.find((f) => f.name === "country");
+    const geos = Array.isArray(countryFilter?.payload)
+      ? countryFilter.payload.map(String).join(", ")
+      : "";
+    setEditingStreamId(stream.id);
+    setEditStreamName(stream.name);
+    setEditStreamGeos(geos);
+    setEditStreamRedirectUrl(stream.action_payload || "");
+  };
+
+  const handleSaveStreamEdit = async (stream: StreamInfo) => {
+    if (!selectedCampaignId) return;
+    setStreamActionBusyId(stream.id);
+    setCampaignActionError(null);
+    try {
+      await api.updateStream(selectedCampaignId, stream.id, {
+        name: editStreamName.trim(),
+        country_codes: parseGeoList(editStreamGeos),
+        redirect_url:
+          stream.schema !== "landings" && editStreamRedirectUrl.trim()
+            ? editStreamRedirectUrl.trim()
+            : undefined,
+      });
+      setEditingStreamId(null);
+      setCampaignActionSuccess(`Поток #${stream.id} обновлён`);
+      void fetchStreamsFromKt(selectedCampaignId);
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error ? err.message : "Не удалось обновить поток"
+      );
+    } finally {
+      setStreamActionBusyId(null);
+    }
+  };
+
+  const handleDeleteStream = async (stream: StreamInfo) => {
+    if (!selectedCampaignId) return;
+    if (
+      !window.confirm(
+        `Удалить поток #${stream.id} «${stream.name}» из Keitaro?`
+      )
+    ) {
+      return;
+    }
+    setStreamActionBusyId(stream.id);
+    setCampaignActionError(null);
+    try {
+      await api.deleteStream(selectedCampaignId, stream.id);
+      setCampaignActionSuccess(`Поток #${stream.id} удалён`);
+      void fetchStreamsFromKt(selectedCampaignId);
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error ? err.message : "Не удалось удалить поток"
+      );
+    } finally {
+      setStreamActionBusyId(null);
+    }
+  };
+
   return (
     <div className="stack">
       <section className="card">
         <div className="card-head">
           <div>
             <p className="eyebrow">Настройка кампании</p>
-            <h1 className="page-title">Потоки, аналитика и офферы</h1>
+            <h1 className="page-title">Потоки и офферы</h1>
             <p className="muted-copy">
               Изменяйте состав и доли офферов в черновике с мгновенным
-              пересчётом до 100%, анализируйте статистику и отправляйте
-              изменения через <code>PUSH TO KT</code>.
+              пересчётом до 100% и отправляйте изменения через{" "}
+              <code>PUSH TO KT</code>.
             </p>
           </div>
           <div className="btn-row">
+            {streamsData?.campaign && (
+              <>
+                <span
+                  className={`status-badge ${
+                    streamsData.campaign.state === "disabled"
+                      ? "status-warning"
+                      : "status-success"
+                  }`}
+                >
+                  {streamsData.campaign.state === "disabled"
+                    ? "Paused"
+                    : "Active"}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={campaignBusy || anyPushing}
+                  onClick={() => void handleToggleCampaignState()}
+                >
+                  {streamsData.campaign.state === "disabled"
+                    ? "Включить"
+                    : "На паузу"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={campaignBusy}
+                  onClick={() => setEditCampaignOpen((v) => !v)}
+                >
+                  {editCampaignOpen ? "Скрыть параметры" : "Параметры"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setAddStreamOpen((v) => !v)}
+                >
+                  + Поток
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="btn btn-secondary"
@@ -576,7 +783,6 @@ export function CampaignEditor({
               onClick={() => {
                 if (!selectedCampaignId) return;
                 void fetchStreamsFromKt(selectedCampaignId);
-                void fetchStats(selectedCampaignId, period);
               }}
             >
               {streamsLoading ? "Загрузка…" : "FETCH STREAMS FROM KT"}
@@ -629,6 +835,7 @@ export function CampaignEditor({
               )}
               {filteredCampaigns.map((c) => {
                 const h = campaignsHealth[String(c.id)];
+                const statePrefix = c.state === "disabled" ? "[PAUSED] " : "";
                 const prefix =
                   h?.status === "error"
                     ? "[!] "
@@ -637,6 +844,7 @@ export function CampaignEditor({
                       : "";
                 return (
                   <option key={c.id} value={c.id}>
+                    {statePrefix}
                     {prefix}#{c.id} · {c.name} {c.alias ? `(${c.alias})` : ""}
                   </option>
                 );
@@ -653,45 +861,6 @@ export function CampaignEditor({
               />
               <span>SHOW ALL OFFERS</span>
             </label>
-          </div>
-        </div>
-
-        <div className="analytics-bar">
-          <div className="btn-row">
-            <span className="muted-copy">Период статистики:</span>
-            <div className="period-pills" role="group" aria-label="Период статистики">
-              {(["today", "7d", "30d"] as StatsPeriod[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className={`chip-btn ${period === p ? "active" : ""}`}
-                  disabled={statsLoading}
-                  onClick={() => setPeriod(p)}
-                >
-                  {PERIOD_LABELS[p]}
-                </button>
-              ))}
-            </div>
-            {statsLoading && (
-              <span className="muted-copy">Загрузка статистики…</span>
-            )}
-          </div>
-
-          <div className="btn-row">
-            <label className="muted-copy" htmlFor="min-clicks-input">
-              Мин. кликов (от шума):
-            </label>
-            <input
-              id="min-clicks-input"
-              type="number"
-              min={0}
-              max={100000}
-              className="share-input"
-              value={minClicks}
-              onChange={(e) =>
-                setMinClicks(Math.max(0, Math.trunc(Number(e.target.value) || 0)))
-              }
-            />
             {activeHealth && (
               <span
                 className={`status-badge ${
@@ -732,16 +901,6 @@ export function CampaignEditor({
           </div>
         )}
 
-        {statsError && (
-          <div
-            className="alert alert-warning"
-            style={{ marginTop: "0.875rem" }}
-            role="status"
-          >
-            Статистика недоступна: {statsError}
-          </div>
-        )}
-
         {streamsError && (
           <div
             className="alert alert-danger"
@@ -749,6 +908,205 @@ export function CampaignEditor({
             role="alert"
           >
             {streamsError}
+          </div>
+        )}
+
+        {campaignActionError && (
+          <div
+            className="alert alert-danger"
+            style={{ marginTop: "0.875rem" }}
+            role="alert"
+          >
+            {campaignActionError}
+          </div>
+        )}
+
+        {campaignActionSuccess && (
+          <div
+            className="alert alert-success"
+            style={{ marginTop: "0.875rem" }}
+            role="status"
+          >
+            {campaignActionSuccess}
+          </div>
+        )}
+
+        {editCampaignOpen && streamsData?.campaign && (
+          <div
+            className="form-grid"
+            style={{
+              marginTop: "1rem",
+              paddingTop: "1rem",
+              borderTop: "1px solid var(--border-subtle)",
+            }}
+          >
+            <div className="field">
+              <label htmlFor="edit-cmp-name">Название кампании</label>
+              <input
+                id="edit-cmp-name"
+                type="text"
+                value={editCmpName}
+                onChange={(e) => setEditCmpName(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="edit-cmp-domain">Домен</label>
+              <select
+                id="edit-cmp-domain"
+                value={editCmpDomainId}
+                onChange={(e) => setEditCmpDomainId(e.target.value)}
+                disabled={!meta}
+              >
+                {meta?.domains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} (#{d.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="edit-cmp-group">Группа</label>
+              <select
+                id="edit-cmp-group"
+                value={editCmpGroupId}
+                onChange={(e) => setEditCmpGroupId(e.target.value)}
+                disabled={!meta}
+              >
+                {meta?.groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} (#{g.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="edit-cmp-source">Источник трафика</label>
+              <select
+                id="edit-cmp-source"
+                value={editCmpSourceId}
+                onChange={(e) => setEditCmpSourceId(e.target.value)}
+                disabled={!meta}
+              >
+                {meta?.traffic_sources.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} (#{s.id})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="btn-row field-span-2">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={campaignBusy || !editCmpName.trim()}
+                onClick={() => void handleSaveCampaignMeta()}
+              >
+                {campaignBusy ? "Сохранение…" : "Сохранить параметры"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setEditCampaignOpen(false)}
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        )}
+
+        {addStreamOpen && streamsData?.campaign && (
+          <div
+            className="form-grid"
+            style={{
+              marginTop: "1rem",
+              paddingTop: "1rem",
+              borderTop: "1px solid var(--border-subtle)",
+            }}
+          >
+            <div className="field">
+              <label htmlFor="new-stream-type">Тип нового потока</label>
+              <select
+                id="new-stream-type"
+                value={newStreamType}
+                onChange={(e) => {
+                  const val = e.target.value as "geo_redirect" | "offers";
+                  setNewStreamType(val);
+                  setNewStreamName(
+                    val === "geo_redirect" ? "Geo DE" : "Доп. офферы"
+                  );
+                }}
+              >
+                <option value="geo_redirect">Geo-фильтр + редирект</option>
+                <option value="offers">Поток с оффером</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="new-stream-name">Название потока</label>
+              <input
+                id="new-stream-name"
+                type="text"
+                value={newStreamName}
+                onChange={(e) => setNewStreamName(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="new-stream-geos">
+                GEO-фильтр (ISO через запятую
+                {newStreamType === "offers" ? ", опционально" : ""})
+              </label>
+              <input
+                id="new-stream-geos"
+                type="text"
+                value={newStreamGeos}
+                onChange={(e) => setNewStreamGeos(e.target.value)}
+                placeholder="DE, AT"
+              />
+            </div>
+            {newStreamType === "geo_redirect" ? (
+              <div className="field">
+                <label htmlFor="new-stream-url">URL редиректа</label>
+                <input
+                  id="new-stream-url"
+                  type="url"
+                  value={newStreamRedirectUrl}
+                  onChange={(e) => setNewStreamRedirectUrl(e.target.value)}
+                  placeholder="https://google.com"
+                />
+              </div>
+            ) : (
+              <div className="field">
+                <label htmlFor="new-stream-offer">Стартовый оффер (100%)</label>
+                <select
+                  id="new-stream-offer"
+                  value={newStreamOfferId}
+                  onChange={(e) => setNewStreamOfferId(e.target.value)}
+                  disabled={!meta}
+                >
+                  {meta?.offers.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      #{o.id} · {o.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="btn-row field-span-2">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={newStreamBusy || !newStreamName.trim()}
+                onClick={() => void handleCreateStream()}
+              >
+                {newStreamBusy ? "Создание…" : "Создать поток"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setAddStreamOpen(false)}
+              >
+                Отмена
+              </button>
+            </div>
           </div>
         )}
       </section>
@@ -799,6 +1157,15 @@ export function CampaignEditor({
                   <span className="status-badge">
                     {stream.type || "stream"} · {stream.schema || "unknown"}
                   </span>
+                  <span
+                    className={`status-badge ${
+                      stream.state === "disabled"
+                        ? "status-warning"
+                        : "status-success"
+                    }`}
+                  >
+                    {stream.state === "disabled" ? "Paused" : "Active"}
+                  </span>
                   <span className="mono-id">stream_id: {stream.id}</span>
                   {dirty && (
                     <span className="status-badge status-warning">
@@ -816,16 +1183,34 @@ export function CampaignEditor({
               </div>
 
               <div className="btn-row">
-                {isLandings && st && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={st.pushing || statsLoading}
-                    onClick={() => handleRebalanceStream(stream.id)}
-                  >
-                    Rebalance by performance
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={streamActionBusyId === stream.id}
+                  onClick={() => void handleToggleStreamState(stream)}
+                >
+                  {stream.state === "disabled" ? "Включить" : "Пауза"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={streamActionBusyId === stream.id}
+                  onClick={() =>
+                    editingStreamId === stream.id
+                      ? setEditingStreamId(null)
+                      : openStreamEdit(stream)
+                  }
+                >
+                  {editingStreamId === stream.id ? "Скрыть" : "Изменить"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={streamActionBusyId === stream.id}
+                  onClick={() => void handleDeleteStream(stream)}
+                >
+                  Удалить
+                </button>
                 {isLandings && st && (dirty || st.pushing) && (
                   <>
                     <button
@@ -852,6 +1237,74 @@ export function CampaignEditor({
                 )}
               </div>
             </div>
+
+            {editingStreamId === stream.id && (
+              <div
+                className="form-grid"
+                style={{
+                  marginBottom: "1rem",
+                  paddingBottom: "1rem",
+                  borderBottom: "1px solid var(--border-subtle)",
+                }}
+              >
+                <div className="field">
+                  <label htmlFor={`stream-name-${stream.id}`}>
+                    Название потока
+                  </label>
+                  <input
+                    id={`stream-name-${stream.id}`}
+                    type="text"
+                    value={editStreamName}
+                    onChange={(e) => setEditStreamName(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor={`stream-geos-${stream.id}`}>
+                    GEO-фильтр (ISO через запятую, пусто — убрать)
+                  </label>
+                  <input
+                    id={`stream-geos-${stream.id}`}
+                    type="text"
+                    value={editStreamGeos}
+                    onChange={(e) => setEditStreamGeos(e.target.value)}
+                    placeholder="DE, AT"
+                  />
+                </div>
+                {!isLandings && (
+                  <div className="field field-span-2">
+                    <label htmlFor={`stream-url-${stream.id}`}>
+                      URL редиректа
+                    </label>
+                    <input
+                      id={`stream-url-${stream.id}`}
+                      type="url"
+                      value={editStreamRedirectUrl}
+                      onChange={(e) => setEditStreamRedirectUrl(e.target.value)}
+                    />
+                  </div>
+                )}
+                <div className="btn-row field-span-2">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={
+                      streamActionBusyId === stream.id ||
+                      !editStreamName.trim()
+                    }
+                    onClick={() => void handleSaveStreamEdit(stream)}
+                  >
+                    Сохранить поток
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setEditingStreamId(null)}
+                  >
+                    Отмена
+                  </button>
+                </div>
+              </div>
+            )}
 
             {!isLandings ? (
               <div className="url-box">
@@ -889,11 +1342,6 @@ export function CampaignEditor({
                     <thead>
                       <tr>
                         <th>Offer</th>
-                        <th className="num-col">Clicks</th>
-                        <th className="num-col">Conv</th>
-                        <th className="num-col">CR</th>
-                        <th className="num-col">EPC</th>
-                        <th className="num-col">Rev</th>
                         <th style={{ width: "10.625rem" }}>
                           Share (сумма: {activeSum}%)
                         </th>
@@ -903,14 +1351,12 @@ export function CampaignEditor({
                     <tbody>
                       {visibleOffers.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="muted-copy">
+                          <td colSpan={3} className="muted-copy">
                             Нет отображаемых офферов.
                           </td>
                         </tr>
                       ) : (
-                        visibleOffers.map((offer) => {
-                          const stat = statsByOffer[offer.offer_id];
-                          return (
+                        visibleOffers.map((offer) => (
                             <tr
                               key={offer.offer_id}
                               className={offer.removed ? "row-removed" : ""}
@@ -930,21 +1376,6 @@ export function CampaignEditor({
                                     </span>
                                   )}
                                 </div>
-                              </td>
-                              <td className="num-col">
-                                {stat ? stat.clicks : "—"}
-                              </td>
-                              <td className="num-col">
-                                {stat ? stat.conversions : "—"}
-                              </td>
-                              <td className="num-col">
-                                {stat ? `${stat.cr.toFixed(2)}%` : "—"}
-                              </td>
-                              <td className="num-col">
-                                {stat ? stat.epc.toFixed(3) : "—"}
-                              </td>
-                              <td className="num-col">
-                                {stat ? stat.revenue.toFixed(2) : "—"}
                               </td>
                               <td>
                                 <div className="share-cell">
@@ -1024,8 +1455,7 @@ export function CampaignEditor({
                                 )}
                               </td>
                             </tr>
-                          );
-                        })
+                        ))
                       )}
                     </tbody>
                   </table>

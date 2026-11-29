@@ -134,24 +134,6 @@ export interface CampaignStreamsResponse {
   health?: CampaignHealthSummary | null;
 }
 
-export type StatsPeriod = "today" | "7d" | "30d";
-
-export interface OfferStatsItem {
-  offer_id: number;
-  offer_name?: string | null;
-  clicks: number;
-  conversions: number;
-  cr: number;
-  epc: number;
-  revenue: number;
-}
-
-export interface CampaignStatsResponse {
-  campaign_id: number;
-  period: StatsPeriod;
-  offers: OfferStatsItem[];
-}
-
 export interface StreamOfferShareInput {
   offer_id: number;
   share: number;
@@ -287,4 +269,125 @@ export interface BulkOfferReplaceApplyResponse {
   failed: number;
   results: BulkOfferReplaceApplyResult[];
   skipped_streams: BulkReplaceStreamSkipped[];
+}
+
+export interface CampaignStateUpdateResponse {
+  campaign_id: number;
+  state: string;
+  updated: boolean;
+}
+
+export interface CampaignUpdatePayload {
+  name?: string;
+  domain_id?: number;
+  group_id?: number;
+  traffic_source_id?: number;
+  cost_type?: string;
+  state?: string;
+}
+
+export interface StreamStateUpdateResponse {
+  campaign_id: number;
+  stream_id: number;
+  state: string;
+  updated: boolean;
+}
+
+export interface StreamCreatePayload {
+  name: string;
+  stream_type: "geo_redirect" | "offers";
+  country_codes?: string[];
+  redirect_url?: string | null;
+  offer_id?: number;
+  position?: number;
+}
+
+export interface StreamUpdatePayload {
+  name?: string;
+  country_codes?: string[];
+  redirect_url?: string;
+}
+
+export interface BulkCampaignStateItem {
+  campaign_id: number;
+  campaign_name?: string | null;
+  status: string;
+  state?: string | null;
+  error?: string | null;
+}
+
+export interface BulkCampaignStateResponse {
+  action: "enable" | "disable";
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BulkCampaignStateItem[];
+}
+
+export interface BulkDomainSwapItem {
+  campaign_id: number;
+  campaign_name: string;
+  old_domain_id?: number | null;
+  old_domain_name?: string | null;
+  new_domain_id: number;
+  new_domain_name: string;
+  status: string;
+  error?: string | null;
+}
+
+export interface BulkDomainSwapPreviewResponse {
+  source_domain_id: number;
+  target_domain_id: number;
+  target_domain_name: string;
+  affected_campaigns: BulkDomainSwapItem[];
+}
+
+export interface BulkDomainSwapApplyResponse {
+  source_domain_id: number;
+  target_domain_id: number;
+  target_domain_name: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BulkDomainSwapItem[];
+}
+
+export interface OfferUsageStreamItem {
+  campaign_id: number;
+  campaign_name: string;
+  campaign_state?: string | null;
+  stream_id: number;
+  stream_name: string;
+  stream_state?: string | null;
+  share: number;
+  offer_state: string;
+}
+
+export interface OfferUsageResponse {
+  offer: OfferItem;
+  total_campaigns: number;
+  total_streams: number;
+  usages: OfferUsageStreamItem[];
+}
+
+export interface BulkCampaignCleanupItem {
+  campaign_id: number;
+  campaign_name: string;
+  state?: string | null;
+  group?: string | null;
+  status: string;
+  error?: string | null;
+}
+
+export interface BulkCampaignCleanupPreviewResponse {
+  prefix: string;
+  matched_campaigns: BulkCampaignCleanupItem[];
+}
+
+export interface BulkCampaignCleanupApplyResponse {
+  prefix: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BulkCampaignCleanupItem[];
 }

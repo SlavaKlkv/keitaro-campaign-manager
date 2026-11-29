@@ -1,19 +1,29 @@
 import type {
+  BulkCampaignCleanupApplyResponse,
+  BulkCampaignCleanupPreviewResponse,
   BulkCampaignCreateItem,
   BulkCampaignCreateResponse,
+  BulkCampaignStateResponse,
+  BulkDomainSwapApplyResponse,
+  BulkDomainSwapPreviewResponse,
   BulkOfferReplaceApplyResponse,
   BulkOfferReplacePreviewResponse,
   CampaignCreatePayload,
   CampaignCreateResponse,
   CampaignHealthSummary,
-  CampaignStatsResponse,
+  CampaignStateUpdateResponse,
   CampaignStreamsResponse,
   CampaignSummary,
+  CampaignUpdatePayload,
   CloneGeosResponse,
   MetaResponse,
+  OfferUsageResponse,
   OperationLogItem,
-  StatsPeriod,
+  StreamCreatePayload,
+  StreamInfo,
   StreamOfferShareInput,
+  StreamStateUpdateResponse,
+  StreamUpdatePayload,
   UpdateStreamOffersResponse,
 } from "../types";
 
@@ -76,10 +86,6 @@ export const api = {
     requestJson<CampaignStreamsResponse>(`/api/campaigns/${campaignId}/streams`),
   getCampaignsHealth: () =>
     requestJson<Record<string, CampaignHealthSummary>>("/api/campaigns/health"),
-  getCampaignStats: (campaignId: number, period: StatsPeriod = "7d") =>
-    requestJson<CampaignStatsResponse>(
-      `/api/campaigns/${campaignId}/stats?period=${period}`
-    ),
   updateStreamOffers: (
     campaignId: number,
     streamId: number,
@@ -135,6 +141,103 @@ export const api = {
       {
         method: "POST",
         body: JSON.stringify(payload),
+      }
+    ),
+  enableCampaign: (campaignId: number) =>
+    requestJson<CampaignStateUpdateResponse>(
+      `/api/campaigns/${campaignId}/enable`,
+      { method: "POST" }
+    ),
+  disableCampaign: (campaignId: number) =>
+    requestJson<CampaignStateUpdateResponse>(
+      `/api/campaigns/${campaignId}/disable`,
+      { method: "POST" }
+    ),
+  updateCampaign: (campaignId: number, payload: CampaignUpdatePayload) =>
+    requestJson<CampaignSummary>(`/api/campaigns/${campaignId}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  createStream: (campaignId: number, payload: StreamCreatePayload) =>
+    requestJson<StreamInfo>(`/api/campaigns/${campaignId}/streams`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateStream: (
+    campaignId: number,
+    streamId: number,
+    payload: StreamUpdatePayload
+  ) =>
+    requestJson<StreamInfo>(
+      `/api/campaigns/${campaignId}/streams/${streamId}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    ),
+  deleteStream: (campaignId: number, streamId: number) =>
+    requestJson<{ deleted: boolean; campaign_id: number; stream_id: number }>(
+      `/api/campaigns/${campaignId}/streams/${streamId}`,
+      { method: "DELETE" }
+    ),
+  enableStream: (campaignId: number, streamId: number) =>
+    requestJson<StreamStateUpdateResponse>(
+      `/api/campaigns/${campaignId}/streams/${streamId}/enable`,
+      { method: "POST" }
+    ),
+  disableStream: (campaignId: number, streamId: number) =>
+    requestJson<StreamStateUpdateResponse>(
+      `/api/campaigns/${campaignId}/streams/${streamId}/disable`,
+      { method: "POST" }
+    ),
+  bulkUpdateCampaignState: (
+    campaign_ids: number[],
+    action: "enable" | "disable"
+  ) =>
+    requestJson<BulkCampaignStateResponse>("/api/campaigns/bulk-state", {
+      method: "POST",
+      body: JSON.stringify({ campaign_ids, action }),
+    }),
+  previewBulkDomainSwap: (payload: {
+    source_domain_id: number;
+    target_domain_id: number;
+    campaign_ids?: number[] | null;
+  }) =>
+    requestJson<BulkDomainSwapPreviewResponse>(
+      "/api/campaigns/bulk-domain-swap/preview",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  applyBulkDomainSwap: (payload: {
+    source_domain_id: number;
+    target_domain_id: number;
+    campaign_ids?: number[] | null;
+  }) =>
+    requestJson<BulkDomainSwapApplyResponse>(
+      "/api/campaigns/bulk-domain-swap/apply",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  getOfferUsage: (offerId: number) =>
+    requestJson<OfferUsageResponse>(`/api/campaigns/offers/${offerId}/usage`),
+  previewBulkCleanup: (prefix: string) =>
+    requestJson<BulkCampaignCleanupPreviewResponse>(
+      "/api/campaigns/bulk-cleanup/preview",
+      {
+        method: "POST",
+        body: JSON.stringify({ prefix }),
+      }
+    ),
+  applyBulkCleanup: (prefix: string, campaign_ids?: number[] | null) =>
+    requestJson<BulkCampaignCleanupApplyResponse>(
+      "/api/campaigns/bulk-cleanup/apply",
+      {
+        method: "POST",
+        body: JSON.stringify({ prefix, campaign_ids }),
       }
     ),
 };
