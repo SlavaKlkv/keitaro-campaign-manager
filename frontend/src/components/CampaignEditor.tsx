@@ -114,6 +114,11 @@ export function CampaignEditor({
     splitPresetBusy,
   } = drafts;
 
+  const removedOffersCount = Object.values(streamStates).reduce(
+    (acc, st) => acc + st.draft.filter((o) => o.removed).length,
+    0
+  );
+
   return (
     <div className="stack">
       <section className="card">
@@ -249,14 +254,30 @@ export function CampaignEditor({
           </div>
 
           <div className="toolbar-toggle">
-            <label className="checkbox-pill">
+            <label
+              className="checkbox-pill"
+              title="Показывать удалённые офферы (removed) в таблицах потоков"
+            >
               <input
                 type="checkbox"
                 checked={showAllOffers}
                 onChange={(e) => setShowAllOffers(e.target.checked)}
+                aria-describedby="show-all-offers-hint"
               />
-              <span>SHOW ALL OFFERS</span>
+              <span>
+                SHOW ALL OFFERS
+                {removedOffersCount > 0 && (
+                  <span className="muted-count"> ({removedOffersCount})</span>
+                )}
+              </span>
             </label>
+            <span id="show-all-offers-hint" className="sr-only">
+              {removedOffersCount > 0
+                ? showAllOffers
+                  ? `Показаны все офферы, включая ${removedOffersCount} удалённых`
+                  : `Скрыто удалённых офферов: ${removedOffersCount}`
+                : "Удалённых офферов пока нет — после REMOVE они появятся здесь"}
+            </span>
             {activeHealth && (
               <span
                 className={`status-badge ${

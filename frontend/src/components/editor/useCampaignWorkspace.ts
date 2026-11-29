@@ -34,7 +34,9 @@ export function useCampaignWorkspace({
   );
   const [streamsLoading, setStreamsLoading] = useState(false);
   const [streamsError, setStreamsError] = useState<string | null>(null);
-  const [showAllOffers, setShowAllOffers] = useState(true);
+  // По умолчанию скрываем removed: иначе галочка «SHOW ALL» без удалённых
+  // офферов выглядит мёртвой, а REMOVE сразу убирает строку из таблицы.
+  const [showAllOffers, setShowAllOffers] = useState(false);
 
   const [campaignBusy, setCampaignBusy] = useState(false);
   const [campaignActionError, setCampaignActionError] = useState<string | null>(
