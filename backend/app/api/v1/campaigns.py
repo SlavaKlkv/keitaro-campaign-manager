@@ -468,7 +468,10 @@ async def reorder_campaign_streams(
 
     try:
         await gather_bounded(
-            [client.update_stream(stream_id, {"position": index}) for index, stream_id in enumerate(payload.stream_ids, start=1)],
+            [
+                client.update_stream(stream_id, {"position": index})
+                for index, stream_id in enumerate(payload.stream_ids, start=1)
+            ],
             limit=8,
         )
     except KeitaroError as exc:
