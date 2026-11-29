@@ -40,6 +40,15 @@ export function CampaignCreator({
     useState<CampaignCreateResponse | null>(null);
 
   const offerBoxRef = useRef<HTMLDivElement>(null);
+  const resultCardRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!createdResult) return;
+    resultCardRef.current?.scrollIntoView({
+      block: "start",
+      behavior: "smooth",
+    });
+  }, [createdResult]);
 
   useEffect(() => {
     if (!meta) return;
@@ -416,7 +425,11 @@ export function CampaignCreator({
       </section>
 
       {createdResult && (
-        <section className="card result-card" aria-live="polite">
+        <section
+          ref={resultCardRef}
+          className="card result-card"
+          aria-live="polite"
+        >
           <div className="card-head">
             <div>
               <span className="status-badge status-success">

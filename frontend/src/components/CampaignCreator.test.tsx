@@ -83,6 +83,8 @@ describe("CampaignCreator", () => {
 
   it("создаёт кампанию после выбора оффера и сообщает onCreated", async () => {
     const onCreated = vi.fn();
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
     renderCreator({ onCreated });
     fireEvent.change(screen.getByLabelText("Название"), {
       target: { value: "camp1" },
@@ -103,6 +105,13 @@ describe("CampaignCreator", () => {
     );
     expect(onCreated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 77 }),
+    );
+    expect(await screen.findByText("Кампания создана")).toBeTruthy();
+    await waitFor(() =>
+      expect(scrollIntoView).toHaveBeenCalledWith({
+        block: "start",
+        behavior: "smooth",
+      }),
     );
   });
 });
