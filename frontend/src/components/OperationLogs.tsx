@@ -301,7 +301,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
                   return (
                     <tr key={row.id}>
                       <td className="mono-id">#{row.id}</td>
-                      <td className="nowrap muted-cell">
+                      <td className="muted-cell">
                         {new Date(row.created_at).toLocaleString("ru-RU")}
                       </td>
                       <td className="nowrap">
@@ -366,13 +366,21 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
                           </ul>
                         )}
                       </td>
-                      <td className="nowrap">
+                      <td>
                         {canRollback && onRollbackToSnapshot ? (
-                          <div className="btn-row">
+                          <div
+                            className="btn-row"
+                            style={{
+                              flexDirection: "column",
+                              alignItems: "stretch",
+                              gap: "0.35rem",
+                            }}
+                          >
                             {beforeOffers.length > 0 && (
                               <button
                                 type="button"
-                                className="btn btn-secondary btn-sm"
+                                className="btn btn-secondary btn-sm nowrap"
+                                title="Откатить поток к состоянию «было»"
                                 onClick={() =>
                                   onRollbackToSnapshot({
                                     logId: row.id,
@@ -383,13 +391,14 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
                                   })
                                 }
                               >
-                                Откатить к «было»
+                                К «было»
                               </button>
                             )}
                             {afterOffers.length > 0 && (
                               <button
                                 type="button"
-                                className="btn btn-secondary btn-sm"
+                                className="btn btn-secondary btn-sm nowrap"
+                                title="Загрузить снимок «стало» в черновик"
                                 onClick={() =>
                                   onRollbackToSnapshot({
                                     logId: row.id,
@@ -400,7 +409,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
                                   })
                                 }
                               >
-                                Снимок «стало»
+                                К «стало»
                               </button>
                             )}
                           </div>
