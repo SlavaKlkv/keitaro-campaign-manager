@@ -86,8 +86,18 @@ export function StreamCard({
   const isLandings = stream.schema === "landings";
   const dirty = st ? isStreamDraftDirty(st.draft, st.baseline) : false;
 
+  // SHOW ALL скрывает только уже удалённые в baseline (в т.ч. «удалён в KT»).
+  // Только что снятые REMOVE в черновике всегда видны — иначе пропадает BRING BACK.
+  const baselineRemovedIds = new Set(
+    st ? st.baseline.filter((o) => o.removed).map((o) => o.offer_id) : []
+  );
   const visibleOffers = st
-    ? st.draft.filter((o) => showAllOffers || !o.removed)
+    ? st.draft.filter(
+        (o) =>
+          showAllOffers ||
+          !o.removed ||
+          !baselineRemovedIds.has(o.offer_id)
+      )
     : [];
   const activeSum = st
     ? st.draft

@@ -40,7 +40,8 @@ function asSnapshotOffers(raw: unknown): SnapshotOfferEntry[] {
 export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [logs, setLogs] = useState<OperationLogItem[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
+  // true с первого кадра, чтобы «Обновить» не выглядел активным до первой загрузки.
+  const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

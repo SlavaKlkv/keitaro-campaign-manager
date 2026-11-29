@@ -23,7 +23,9 @@ export function useCampaignWorkspace({
   const [campaignsHealth, setCampaignsHealth] = useState<
     Record<string, CampaignHealthSummary>
   >({});
-  const [campaignsLoading, setCampaignsLoading] = useState(false);
+  // true с первого кадра: иначе select мигает «Кампании не найдены»
+  // до старта loadCampaigns.
+  const [campaignsLoading, setCampaignsLoading] = useState(true);
   const [campaignFilter, setCampaignFilter] = useState("");
   const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(
     initialCampaignId
