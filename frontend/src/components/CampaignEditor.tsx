@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import type {
   CampaignStreamsResponse,
   MetaResponse,
@@ -26,6 +27,8 @@ export function CampaignEditor({
   onClearPendingRollback,
   onDirtyChange,
 }: CampaignEditorProps) {
+  const { confirm, prompt, dialog: confirmDialog } = useConfirmDialog();
+
   // Стабильный колбэк через ref: иначе fetchStreamsFromKt меняется каждый
   // рендер и useEffect в workspace уходит в бесконечный FETCH.
   const initStreamsRef = useRef<
@@ -52,6 +55,7 @@ export function CampaignEditor({
     initialCampaignId,
     initStreamStatesFromData,
     onWrittenRevision,
+    confirm,
   });
 
   const drafts = useStreamDrafts({
@@ -64,6 +68,7 @@ export function CampaignEditor({
     fetchStreamsFromKt: workspace.fetchStreamsFromKt,
     setCampaignActionError: workspace.setCampaignActionError,
     setCampaignActionSuccess: workspace.setCampaignActionSuccess,
+    prompt,
   });
 
   initStreamsRef.current = drafts.initStreamStatesFromData;
@@ -130,6 +135,7 @@ export function CampaignEditor({
 
   return (
     <div className="stack">
+      {confirmDialog}
       <section className="card">
         <div className="card-head">
           <div>
@@ -194,7 +200,7 @@ export function CampaignEditor({
               type="button"
               className="btn btn-secondary"
               disabled={!selectedCampaignId || streamsLoading || anyPushing}
-              onClick={() => workspace.confirmFetchStreams(anyDirty)}
+              onClick={() => void workspace.confirmFetchStreams(anyDirty)}
             >
               {streamsLoading ? "Загрузка…" : "FETCH STREAMS FROM KT"}
             </button>
@@ -233,7 +239,11 @@ export function CampaignEditor({
               value={selectedCampaignId ?? ""}
               onChange={(e) => {
                 const nextId = e.target.value ? Number(e.target.value) : null;
-                workspace.confirmSelectCampaign(nextId, anyDirty, anyPushing);
+                void workspace.confirmSelectCampaign(
+                  nextId,
+                  anyDirty,
+                  anyPushing,
+                );
               }}
             >
               {filteredCampaigns.length === 0 && (

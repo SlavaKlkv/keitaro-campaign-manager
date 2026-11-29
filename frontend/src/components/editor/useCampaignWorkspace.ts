@@ -1,6 +1,7 @@
 import { useStreamActions } from "./useStreamActions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
+import type { ConfirmOptions } from "../../hooks/useConfirmDialog";
 import type {
   CampaignHealthSummary,
   CampaignStreamsResponse,
@@ -18,6 +19,7 @@ interface UseCampaignWorkspaceParams {
     data: CampaignStreamsResponse,
     preserveDrafts?: boolean,
   ) => void;
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
 }
 
 /** Список кампаний, выбор, загрузка потоков и CRUD-действия кампании/потоков. */
@@ -26,6 +28,7 @@ export function useCampaignWorkspace({
   meta,
   initialCampaignId,
   initStreamStatesFromData,
+  confirm,
 }: UseCampaignWorkspaceParams) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [campaignsHealth, setCampaignsHealth] = useState<
@@ -143,6 +146,7 @@ export function useCampaignWorkspace({
     setCampaignActionSuccess,
     revision: streamsData?.revision,
     onWrittenRevision,
+    confirm,
   });
 
   useEffect(() => {
@@ -302,11 +306,13 @@ export function useCampaignWorkspace({
   const handleDeleteCampaign = async () => {
     if (!streamsData?.campaign) return;
     const cmp = streamsData.campaign;
-    if (
-      !window.confirm(
-        `Удалить кампанию #${cmp.id} «${cmp.name}» вместе со всеми потоками? Архива нет.`,
-      )
-    ) {
+    const ok = await confirm({
+      title: "Удалить кампанию?",
+      message: `Удалить кампанию #${cmp.id} «${cmp.name}» вместе со всеми потоками? Архива нет.`,
+      confirmLabel: "Удалить",
+      variant: "danger",
+    });
+    if (!ok) {
       return;
     }
     setCampaignBusy(true);
@@ -332,33 +338,38 @@ export function useCampaignWorkspace({
     }
   };
 
-  const confirmSelectCampaign = (
+  const confirmSelectCampaign = async (
     nextId: number | null,
     anyDirty: boolean,
     anyPushing: boolean,
   ) => {
     if (anyPushing) return;
-    if (
-      anyDirty &&
-      nextId !== selectedCampaignId &&
-      !window.confirm(
-        "Есть несохранённые изменения в черновике. Переключить кампанию и потерять черновик?",
-      )
-    ) {
-      return;
+    if (anyDirty && nextId !== selectedCampaignId) {
+      const ok = await confirm({
+        title: "Несохранённые изменения",
+        message:
+          "Есть несохранённые изменения в черновике. Переключить кампанию и потерять черновик?",
+        confirmLabel: "Переключить",
+        cancelLabel: "Остаться",
+        variant: "danger",
+      });
+      if (!ok) return;
     }
     setSelectedCampaignId(nextId);
   };
 
-  const confirmFetchStreams = (anyDirty: boolean) => {
+  const confirmFetchStreams = async (anyDirty: boolean) => {
     if (!selectedCampaignId) return;
-    if (
-      anyDirty &&
-      !window.confirm(
-        "Есть несохранённые изменения в черновике. Обновить потоки из Keitaro и сбросить черновик?",
-      )
-    ) {
-      return;
+    if (anyDirty) {
+      const ok = await confirm({
+        title: "Сбросить черновик?",
+        message:
+          "Есть несохранённые изменения в черновике. Обновить потоки из Keitaro и сбросить черновик?",
+        confirmLabel: "Обновить и сбросить",
+        cancelLabel: "Отмена",
+        variant: "danger",
+      });
+      if (!ok) return;
     }
     void fetchStreamsFromKt(selectedCampaignId, false);
   };

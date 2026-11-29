@@ -31,7 +31,6 @@ vi.mock("../../api/client", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  vi.unstubAllGlobals();
 });
 
 const meta: MetaResponse = {
@@ -55,12 +54,13 @@ const stream: StreamInfo = {
   action_payload: "https://google.com",
 };
 
-function setup() {
+function setup(confirmImpl: (options: unknown) => Promise<boolean> = async () => true) {
   const setStreamsData = vi.fn();
   const fetchStreamsFromKt = vi.fn().mockResolvedValue(undefined);
   const setCampaignActionError = vi.fn();
   const setCampaignActionSuccess = vi.fn();
   const onWrittenRevision = vi.fn();
+  const confirm = vi.fn(confirmImpl);
   const hook = renderHook(() =>
     useStreamActions({
       onWrittenRevision,
@@ -71,6 +71,7 @@ function setup() {
       fetchStreamsFromKt,
       setCampaignActionError,
       setCampaignActionSuccess,
+      confirm,
     }),
   );
   return {
@@ -80,6 +81,7 @@ function setup() {
     setCampaignActionError,
     setCampaignActionSuccess,
     onWrittenRevision,
+    confirm,
   };
 }
 
@@ -113,24 +115,17 @@ describe("useStreamActions", () => {
   });
 
   it("удаляет поток только после confirm", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => true),
-    );
-    const { hook, fetchStreamsFromKt } = setup();
+    const { hook, fetchStreamsFromKt, confirm } = setup(async () => true);
     await act(async () => {
       await hook.result.current.handleDeleteStream(stream);
     });
+    expect(confirm).toHaveBeenCalledOnce();
     expect(api.deleteStream).toHaveBeenCalledWith(3, "rev-1");
     expect(fetchStreamsFromKt).toHaveBeenCalledWith(1);
   });
 
   it("отмена confirm не удаляет поток", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => false),
-    );
-    const { hook } = setup();
+    const { hook } = setup(async () => false);
     await act(async () => {
       await hook.result.current.handleDeleteStream(stream);
     });

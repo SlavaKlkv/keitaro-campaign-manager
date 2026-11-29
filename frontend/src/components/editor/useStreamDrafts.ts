@@ -2,6 +2,7 @@ import { useSplitPresets } from "./useSplitPresets";
 import { useEditorShortcuts } from "./useEditorShortcuts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
+import type { PromptOptions } from "../../hooks/useConfirmDialog";
 import type {
   CampaignStreamsResponse,
   MetaResponse,
@@ -28,6 +29,7 @@ interface UseStreamDraftsParams {
   ) => Promise<void>;
   setCampaignActionError: (msg: string | null) => void;
   setCampaignActionSuccess: (msg: string | null) => void;
+  prompt: (options: PromptOptions) => Promise<string | null>;
 }
 
 /** Черновики офферов потоков: доли, pin, PUSH/CANCEL, пресеты и горячие клавиши. */
@@ -41,6 +43,7 @@ export function useStreamDrafts({
   fetchStreamsFromKt,
   setCampaignActionError,
   setCampaignActionSuccess,
+  prompt,
 }: UseStreamDraftsParams) {
   const [streamStates, setStreamStates] = useState<Record<number, StreamState>>(
     {},
@@ -56,6 +59,7 @@ export function useStreamDrafts({
     setStreamStates,
     setCampaignActionError,
     setCampaignActionSuccess,
+    prompt,
   });
 
   const initStreamStatesFromData = useCallback(

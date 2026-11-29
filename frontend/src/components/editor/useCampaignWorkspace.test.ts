@@ -37,10 +37,13 @@ it("поздний ответ предыдущей кампании не зам�
       meta: null,
       initialCampaignId: 1,
       initStreamStatesFromData: init,
+      confirm: async () => true,
     }),
   );
   await waitFor(() => expect(api.getCampaignStreams).toHaveBeenCalledWith(1));
-  act(() => result.current.confirmSelectCampaign(2, false, false));
+  await act(async () => {
+    await result.current.confirmSelectCampaign(2, false, false);
+  });
   await waitFor(() => expect(result.current.streamsData?.campaign.id).toBe(2));
   await act(async () => {
     resolveFirst({

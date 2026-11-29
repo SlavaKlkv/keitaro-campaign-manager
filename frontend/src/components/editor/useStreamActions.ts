@@ -1,5 +1,6 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { api } from "../../api/client";
+import type { ConfirmOptions } from "../../hooks/useConfirmDialog";
 import type {
   CampaignStreamsResponse,
   MetaResponse,
@@ -17,6 +18,7 @@ interface Params {
   fetchStreamsFromKt: (id: number, preserveDrafts?: boolean) => Promise<void>;
   setCampaignActionError: (message: string | null) => void;
   setCampaignActionSuccess: (message: string | null) => void;
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
 }
 /** Создание, параметры, удаление и статус потоков выбранной кампании. */
 export function useStreamActions({
@@ -28,6 +30,7 @@ export function useStreamActions({
   fetchStreamsFromKt,
   setCampaignActionError,
   setCampaignActionSuccess,
+  confirm,
 }: Params) {
   const [addStreamOpen, setAddStreamOpen] = useState(false);
   const [newStreamType, setNewStreamType] = useState<"geo_redirect" | "offers">(
@@ -168,11 +171,13 @@ export function useStreamActions({
 
   const handleDeleteStream = async (stream: StreamInfo) => {
     if (!selectedCampaignId) return;
-    if (
-      !window.confirm(
-        `Удалить поток #${stream.id} «${stream.name}» из Keitaro?`,
-      )
-    ) {
+    const ok = await confirm({
+      title: "Удалить поток?",
+      message: `Удалить поток #${stream.id} «${stream.name}» из Keitaro?`,
+      confirmLabel: "Удалить",
+      variant: "danger",
+    });
+    if (!ok) {
       return;
     }
     setStreamActionBusyId(stream.id);

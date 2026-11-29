@@ -41,6 +41,7 @@ function setup() {
       fetchStreamsFromKt: fetchStreams,
       setCampaignActionError: vi.fn(),
       setCampaignActionSuccess: vi.fn(),
+      prompt: async () => null,
     }),
   );
   act(() => hook.result.current.initStreamStatesFromData(data));

@@ -6,6 +6,7 @@ import {
   type SetStateAction,
 } from "react";
 import { api } from "../../api/client";
+import type { PromptOptions } from "../../hooks/useConfirmDialog";
 import type {
   CampaignTemplateItem,
   MetaResponse,
@@ -19,6 +20,7 @@ interface Params {
   setStreamStates: Dispatch<SetStateAction<Record<number, StreamState>>>;
   setCampaignActionError: (message: string | null) => void;
   setCampaignActionSuccess: (message: string | null) => void;
+  prompt: (options: PromptOptions) => Promise<string | null>;
 }
 /** Хранение пресетов сплита и их применение к локальному черновику. */
 export function useSplitPresets({
@@ -27,6 +29,7 @@ export function useSplitPresets({
   setStreamStates,
   setCampaignActionError,
   setCampaignActionSuccess,
+  prompt,
 }: Params) {
   const [splitPresets, setSplitPresets] = useState<CampaignTemplateItem[]>([]);
   const [splitPresetBusy, setSplitPresetBusy] = useState(false);
@@ -50,11 +53,13 @@ export function useSplitPresets({
     const activeOffers = st.draft.filter((o) => !o.removed && o.share > 0);
     if (activeOffers.length === 0) return;
 
-    const presetName = window.prompt(
-      "Название пресета сплита:",
-      `${stream.name} (${activeOffers.map((o) => `${o.share}%`).join("/")})`,
-    );
-    if (!presetName || !presetName.trim()) return;
+    const presetName = await prompt({
+      title: "Сохранить пресет сплита",
+      message: "Название пресета сплита:",
+      defaultValue: `${stream.name} (${activeOffers.map((o) => `${o.share}%`).join("/")})`,
+      confirmLabel: "Сохранить",
+    });
+    if (!presetName) return;
 
     setSplitPresetBusy(true);
     setCampaignActionError(null);
