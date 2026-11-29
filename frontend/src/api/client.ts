@@ -79,7 +79,20 @@ export const api = {
     requestJson<MetaResponse>(refresh ? "/api/meta?refresh=true" : "/api/meta"),
   getOffer: (offerId: number) =>
     requestJson<OfferDetailResponse>(`/api/offers/${offerId}`),
-  listCampaigns: () => requestJson<CampaignSummary[]>("/api/campaigns"),
+  listCampaigns: (limit?: number, offset?: number) => {
+    const params = new URLSearchParams();
+    if (limit !== undefined) params.set("limit", String(limit));
+    if (offset !== undefined) params.set("offset", String(offset));
+    const qs = params.toString();
+    return requestJson<CampaignSummary[]>(
+      qs ? `/api/campaigns?${qs}` : "/api/campaigns"
+    );
+  },
+  deleteCampaign: (campaignId: number) =>
+    requestJson<{ deleted: boolean; campaign_id: number }>(
+      `/api/campaigns/${campaignId}`,
+      { method: "DELETE" }
+    ),
   createCampaign: (payload: CampaignCreatePayload) =>
     requestJson<CampaignCreateResponse>("/api/campaigns", {
       method: "POST",

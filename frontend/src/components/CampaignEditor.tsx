@@ -604,6 +604,39 @@ export function CampaignEditor({
     }
   };
 
+  const handleDeleteCampaign = async () => {
+    if (!streamsData?.campaign) return;
+    const cmp = streamsData.campaign;
+    if (
+      !window.confirm(
+        `Удалить кампанию #${cmp.id} «${cmp.name}» вместе со всеми потоками? Архива нет.`
+      )
+    ) {
+      return;
+    }
+    setCampaignBusy(true);
+    setCampaignActionError(null);
+    setCampaignActionSuccess(null);
+    try {
+      await api.deleteCampaign(cmp.id);
+      const remaining = campaigns.filter((c) => c.id !== cmp.id);
+      setCampaigns(remaining);
+      const nextId = remaining[0]?.id ?? null;
+      setSelectedCampaignId(nextId);
+      if (nextId === null) {
+        setStreamsData(null);
+      }
+      setEditCampaignOpen(false);
+      setCampaignActionSuccess(`Кампания #${cmp.id} удалена`);
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error ? err.message : "Не удалось удалить кампанию"
+      );
+    } finally {
+      setCampaignBusy(false);
+    }
+  };
+
   const handleCreateStream = async () => {
     if (!selectedCampaignId) return;
     setNewStreamBusy(true);
@@ -773,6 +806,14 @@ export function CampaignEditor({
                   onClick={() => setAddStreamOpen((v) => !v)}
                 >
                   + Поток
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={campaignBusy || anyPushing}
+                  onClick={() => void handleDeleteCampaign()}
+                >
+                  Удалить кампанию
                 </button>
               </>
             )}

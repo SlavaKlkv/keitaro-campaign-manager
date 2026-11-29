@@ -408,6 +408,48 @@ async def get_campaigns_health(
     return dict(results)
 
 
+@router.get("/streams/{stream_id}", response_model=StreamInfo)
+async def get_stream_detail(
+    stream_id: int,
+    client: KeitaroClient = Depends(get_keitaro_client),
+) -> StreamInfo:
+    """Возвращает один поток по ID вместе с фильтрами и офферами."""
+    try:
+        stream_raw, offers_raw = await asyncio.gather(
+            client.get_stream(stream_id),
+            client.list_offers(),
+        )
+    except KeitaroError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if not isinstance(stream_raw, dict) or stream_raw.get("id") is None:
+        raise HTTPException(status_code=404, detail=f"Поток #{stream_id} не найден")
+
+    offer_catalog: dict[int, dict[str, Any]] = {
+        int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
+    }
+    campaign_id = int(stream_raw.get("campaign_id") or 0)
+    return _build_stream_info(stream_raw, campaign_id, offer_catalog)
+
+
+@router.get("/{campaign_id}", response_model=CampaignSummary)
+async def get_campaign_detail(
+    campaign_id: int,
+    client: KeitaroClient = Depends(get_keitaro_client),
+) -> CampaignSummary:
+    """Возвращает карточку одной кампании по ID."""
+    try:
+        campaign_raw = await client.get_campaign(campaign_id)
+    except KeitaroError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if not isinstance(campaign_raw, dict) or campaign_raw.get("id") is None:
+        raise HTTPException(status_code=404, detail=f"Кампания #{campaign_id} не найдена")
+
+    base_url = getattr(client, "base_url", None) or get_settings().keitaro_base_url
+    return _to_campaign_summary(campaign_raw, base_url)
+
+
 @router.get("/{campaign_id}/streams", response_model=CampaignStreamsResponse)
 async def get_campaign_streams(
     campaign_id: int,

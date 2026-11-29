@@ -197,3 +197,24 @@ def test_get_offer_detail_and_not_found(demo_api_client: TestClient) -> None:
     app.dependency_overrides[get_keitaro_client] = _override_empty
     empty_resp = demo_api_client.get("/api/offers/18001")
     assert empty_resp.status_code == 404
+
+
+def test_campaigns_pagination_and_single_read_endpoints(demo_api_client: TestClient) -> None:
+    """Проверяет GET /api/campaigns?limit=&offset=, GET /api/campaigns/{id} и GET /api/campaigns/streams/{id}."""
+    paged = demo_api_client.get("/api/campaigns?limit=1&offset=1")
+    assert paged.status_code == 200
+    paged_rows = paged.json()
+    assert len(paged_rows) == 1
+    assert paged_rows[0]["id"] == 102
+
+    cmp_resp = demo_api_client.get("/api/campaigns/101")
+    assert cmp_resp.status_code == 200
+    assert cmp_resp.json()["id"] == 101
+    assert cmp_resp.json()["name"] == "demo_RO_nutra_split"
+
+    stream_resp = demo_api_client.get("/api/campaigns/streams/1002")
+    assert stream_resp.status_code == 200
+    stream_data = stream_resp.json()
+    assert stream_data["id"] == 1002
+    assert stream_data["campaign_id"] == 101
+    assert len(stream_data["offers"]) == 2
