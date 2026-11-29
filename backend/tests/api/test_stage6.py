@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cache import meta_cache
 from app.config import Settings, get_settings
@@ -168,9 +168,9 @@ def test_prefix_safe_redirect_and_configured_defaults(
         app.dependency_overrides.pop(get_keitaro_client, None)
 
 
-def test_external_offer_removal_detected_on_fetch(
+async def test_external_offer_removal_detected_on_fetch(
     api_client: TestClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """Оффер, удалённый напрямую в Keitaro, возвращается со статусом removed (0%) и removed_externally=True."""
     fake = CountingFakeKeitaro()
@@ -184,7 +184,7 @@ def test_external_offer_removal_detected_on_fetch(
         assert first.status_code == 200
         assert len(first.json()["streams"][0]["offers"]) == 2
 
-        snaps = db_session.scalars(select(StreamOfferSnapshot)).all()
+        snaps = (await db_session.scalars(select(StreamOfferSnapshot))).all()
         assert len(snaps) == 2
 
         # Имитируем удаление оффера 18002 напрямую в интерфейсе Keitaro

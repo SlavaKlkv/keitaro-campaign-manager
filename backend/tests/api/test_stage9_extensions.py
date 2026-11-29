@@ -229,3 +229,11 @@ def test_multi_tracker_profiles_and_health_notify(
         assert len(bad_data["issues_preview"]) >= 1
     finally:
         get_settings.cache_clear()
+
+
+def test_reorder_rejects_partial_stream_list(demo_api_client: TestClient) -> None:
+    """Частичная перестановка не должна создавать одинаковые позиции потоков."""
+    initial = demo_api_client.get("/api/v1/campaigns/101/streams").json()["streams"]
+    response = demo_api_client.put("/api/v1/campaigns/101/streams/reorder", json={"stream_ids": [initial[0]["id"]]})
+    assert response.status_code == 409
+    assert demo_api_client.get("/api/v1/campaigns/101/streams").json()["streams"] == initial

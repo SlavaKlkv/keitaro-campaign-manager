@@ -7,10 +7,11 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import Select, desc, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models import OperationLog
+from app.profiles import get_active_profile_id
 from app.schemas import OperationLogItem
 from app.services.keitaro_ops import escape_like, sanitize_csv_cell
 
@@ -26,6 +27,7 @@ def _apply_log_filters(
     actor: str | None,
     search: str | None,
 ) -> Select[Any]:
+    stmt = stmt.where(OperationLog.profile_id == get_active_profile_id())
     if operation:
         stmt = stmt.where(OperationLog.operation == operation)
     if resource_id is not None:
@@ -62,7 +64,7 @@ def _to_item(row: OperationLog) -> OperationLogItem:
 
 
 @router.get("", response_model=list[OperationLogItem])
-def list_operation_logs(
+async def list_operation_logs(
     response: Response,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -71,7 +73,7 @@ def list_operation_logs(
     status: str | None = Query(default=None, description="Фильтр по статусу (success/error)"),
     actor: str | None = Query(default=None, description="Фильтр по оператору"),
     search: str | None = Query(default=None, description="Поиск по описанию или операции"),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> list[OperationLogItem]:
     """Возвращает записи журнала операций с фильтрами, пагинацией и X-Total-Count."""
     count_stmt = _apply_log_filters(
@@ -82,7 +84,7 @@ def list_operation_logs(
         actor=actor,
         search=search,
     )
-    total = db.scalar(count_stmt) or 0
+    total = (await db.scalar(count_stmt)) or 0
     response.headers["X-Total-Count"] = str(total)
 
     data_stmt = _apply_log_filters(
@@ -93,12 +95,12 @@ def list_operation_logs(
         actor=actor,
         search=search,
     )
-    rows = db.scalars(data_stmt.order_by(desc(OperationLog.id)).offset(offset).limit(limit)).all()
+    rows = (await db.scalars(data_stmt.order_by(desc(OperationLog.id)).offset(offset).limit(limit))).all()
     return [_to_item(row) for row in rows]
 
 
 @router.get("/export")
-def export_operation_logs(
+async def export_operation_logs(
     format: Literal["csv", "json"] = Query(default="csv", description="Формат экспорта: csv или json"),  # noqa: A002
     limit: int = Query(default=1000, ge=1, le=5000),
     operation: str | None = Query(default=None),
@@ -106,7 +108,7 @@ def export_operation_logs(
     status: str | None = Query(default=None),
     actor: str | None = Query(default=None),
     search: str | None = Query(default=None),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> Response:
     """Экспортирует отфильтрованный журнал операций в формате CSV или JSON."""
     stmt = _apply_log_filters(
@@ -117,7 +119,7 @@ def export_operation_logs(
         actor=actor,
         search=search,
     )
-    rows = db.scalars(stmt.order_by(desc(OperationLog.id)).limit(limit)).all()
+    rows = (await db.scalars(stmt.order_by(desc(OperationLog.id)).limit(limit))).all()
     items = [_to_item(row) for row in rows]
 
     if format == "json":

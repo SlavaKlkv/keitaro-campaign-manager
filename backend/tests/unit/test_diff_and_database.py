@@ -4,7 +4,7 @@ from typing import Any, cast
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import database
 from app.exceptions import BadRequestError, NotFoundError
@@ -135,7 +135,7 @@ async def test_diff_reference_not_found_and_upstream_errors() -> None:
 # --- align_campaigns_service ---
 
 
-async def test_align_updates_landings_and_reports_partial_failures(db_session: Session) -> None:
+async def test_align_updates_landings_and_reports_partial_failures(db_session: AsyncSession) -> None:
     client = FakeClient(
         campaigns={20: {"id": 20, "name": "T20"}, 30: {"id": 30, "name": "T30"}},
         streams={
@@ -171,13 +171,13 @@ async def test_align_updates_landings_and_reports_partial_failures(db_session: S
     assert by_id[30].status == "error" and by_id[30].campaign_name == "T30"
     assert by_id[40].status == "error" and by_id[40].error == "campaign 40 down"
 
-    log = db_session.scalars(select(OperationLog)).one()
+    log = (await db_session.scalars(select(OperationLog))).one()
     assert log.operation == "bulk.campaign.align"
     assert log.status == "error"
     assert log.details is not None and log.details["failed"] == 2
 
 
-async def test_align_requires_landings_in_reference(db_session: Session) -> None:
+async def test_align_requires_landings_in_reference(db_session: AsyncSession) -> None:
     req = CampaignDiffRequest(reference_campaign_id=REF, target_campaign_ids=[20])
     with pytest.raises(BadRequestError) as exc:
         await align_campaigns_service(
@@ -195,50 +195,54 @@ async def test_align_requires_landings_in_reference(db_session: Session) -> None
 # --- database ---
 
 
-def test_build_engine_picks_pool_by_dialect() -> None:
+async def test_build_engine_picks_pool_by_dialect() -> None:
     sqlite_engine = database.build_engine("sqlite:///:memory:")
     assert sqlite_engine.dialect.name == "sqlite"
     pg_engine = database.build_engine("postgresql+psycopg://u:p@localhost:5432/db")
     assert pg_engine.dialect.name == "postgresql"
     assert pg_engine.pool.size() == 10  # type: ignore[attr-defined]
-    sqlite_engine.dispose()
-    pg_engine.dispose()
+    await sqlite_engine.dispose()
+    await pg_engine.dispose()
 
 
-def test_check_db_connection_with_and_without_session(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert database.check_db_connection(db_session) is True
+async def test_check_db_connection_with_and_without_session(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert await database.check_db_connection(db_session) is True
 
     class Broken:
-        def __enter__(self) -> Broken:
+        async def __aenter__(self) -> Broken:
             return self
 
-        def __exit__(self, *_a: object) -> None:
+        async def __aexit__(self, *_a: object) -> None:
             return None
 
         def execute(self, *_a: object) -> None:
             raise RuntimeError("db down")
 
     monkeypatch.setattr(database, "SessionLocal", Broken)
-    assert database.check_db_connection() is False
+    assert await database.check_db_connection() is False
 
 
-def test_get_db_yields_session(monkeypatch: pytest.MonkeyPatch, db_session: Session) -> None:
+async def test_get_db_yields_session(monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession) -> None:
     class Ctx:
-        def __enter__(self) -> Session:
+        async def __aenter__(self) -> AsyncSession:
             return db_session
 
-        def __exit__(self, *_a: object) -> None:
+        async def __aexit__(self, *_a: object) -> None:
             return None
 
     monkeypatch.setattr(database, "SessionLocal", Ctx)
-    assert next(database.get_db()) is db_session
+    generator = database.get_db()
+    assert await anext(generator) is db_session
+    await generator.aclose()
 
 
-def test_log_operation_rolls_back_on_failure(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom() -> None:
+async def test_log_operation_rolls_back_on_failure(db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def boom() -> None:
         raise RuntimeError("commit failed")
 
     monkeypatch.setattr(db_session, "commit", boom)
-    database.log_operation(db_session, operation="x", resource_type="campaign", resource_id=1, summary="s")
+    await database.log_operation(db_session, operation="x", resource_type="campaign", resource_id=1, summary="s")
     monkeypatch.undo()
-    assert db_session.scalars(select(OperationLog)).all() == []
+    assert (await db_session.scalars(select(OperationLog))).all() == []

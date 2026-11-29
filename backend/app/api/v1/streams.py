@@ -4,12 +4,12 @@ import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db, log_operation
-from app.deps import get_keitaro_client
 from app.exceptions import ConflictError, NotFoundError, UpstreamError, ValidationAppError
+from app.guarded_client import get_guarded_client, snapshot_versions
 from app.keitaro import KeitaroClientProtocol
 from app.keitaro_helpers import extract_rows
 from app.schemas import (
@@ -27,7 +27,7 @@ router = APIRouter(prefix="/streams", tags=["streams"])
 @router.get("/{id}", response_model=StreamInfo)
 async def get_stream_detail(
     id: int,  # noqa: A002
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> StreamInfo:
     """Возвращает один поток по ID вместе с фильтрами и офферами."""
     stream_id = id
@@ -43,14 +43,16 @@ async def get_stream_detail(
         int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
     }
     campaign_id = safe_int(stream_raw.get("campaign_id"), 0) or 0
-    return build_stream_info(stream_raw, campaign_id, offer_catalog)
+    return build_stream_info(stream_raw, campaign_id, offer_catalog).model_copy(
+        update={"campaign_revision": (await snapshot_versions(client, [campaign_id]))[campaign_id]}
+    )
 
 
 @router.post("", response_model=StreamInfo, status_code=status.HTTP_201_CREATED)
 async def create_stream(
     payload: StreamCreateRequest,
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    db: AsyncSession = Depends(get_db),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> StreamInfo:
     """Создаёт новый поток (Geo-редирект или поток с оффером) в существующей кампании."""
     settings = get_settings()
@@ -100,7 +102,7 @@ async def create_stream(
         raise UpstreamError("Keitaro не вернул созданный поток")
 
     stream_id = int(created["id"])
-    log_operation(
+    await log_operation(
         db,
         operation="stream.create",
         resource_type="stream",
@@ -109,15 +111,17 @@ async def create_stream(
         status="success",
         details={"campaign_id": campaign_id, "stream_type": payload.stream_type},
     )
-    return build_stream_info(created, campaign_id, offer_catalog)
+    return build_stream_info(created, campaign_id, offer_catalog).model_copy(
+        update={"campaign_revision": (await snapshot_versions(client, [campaign_id]))[campaign_id]}
+    )
 
 
 @router.put("/{id}", response_model=StreamInfo)
 async def update_stream(
     id: int,  # noqa: A002
     payload: StreamUpdateRequest,
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    db: AsyncSession = Depends(get_db),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> StreamInfo:
     """Обновляет название, GEO-фильтр и URL редиректа потока."""
     stream_id = id
@@ -152,7 +156,7 @@ async def update_stream(
     offer_catalog: dict[int, dict[str, Any]] = {
         int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
     }
-    log_operation(
+    await log_operation(
         db,
         operation="stream.update",
         resource_type="stream",
@@ -161,14 +165,16 @@ async def update_stream(
         status="success",
         details={"campaign_id": campaign_id, **update_data},
     )
-    return build_stream_info(merged, campaign_id, offer_catalog)
+    return build_stream_info(merged, campaign_id, offer_catalog).model_copy(
+        update={"campaign_revision": (await snapshot_versions(client, [campaign_id]))[campaign_id]}
+    )
 
 
 @router.delete("/{id}", status_code=status.HTTP_200_OK)
 async def delete_stream(
     id: int,  # noqa: A002
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    db: AsyncSession = Depends(get_db),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> dict[str, Any]:
     """Удаляет поток в Keitaro и очищает его снимки."""
     stream_id = id
@@ -180,8 +186,8 @@ async def delete_stream(
     campaign_id = safe_int(stream_raw.get("campaign_id"), 0) or 0
     await client.delete_stream(stream_id)
 
-    delete_stream_snapshots(db, stream_id)
-    log_operation(
+    await delete_stream_snapshots(db, stream_id)
+    await log_operation(
         db,
         operation="stream.delete",
         resource_type="stream",
@@ -190,13 +196,18 @@ async def delete_stream(
         status="success",
         details={"campaign_id": campaign_id, "stream_id": stream_id},
     )
-    return {"deleted": True, "campaign_id": campaign_id, "stream_id": stream_id}
+    return {
+        "deleted": True,
+        "campaign_id": campaign_id,
+        "stream_id": stream_id,
+        "revision": (await snapshot_versions(client, [campaign_id]))[campaign_id],
+    }
 
 
 async def _set_stream_state(
     stream_id: int,
     action: str,
-    db: Session,
+    db: AsyncSession,
     client: KeitaroClientProtocol,
 ) -> StreamStateUpdateResponse:
     stream_raw = await client.get_stream(stream_id)
@@ -212,7 +223,7 @@ async def _set_stream_state(
         updated = await client.disable_stream(stream_id)
 
     resolved_state = str(updated.get("state") or target_state) if isinstance(updated, dict) else target_state
-    log_operation(
+    await log_operation(
         db,
         operation=f"stream.{action}",
         resource_type="stream",
@@ -222,6 +233,7 @@ async def _set_stream_state(
         details={"campaign_id": campaign_id, "stream_id": stream_id, "state": resolved_state},
     )
     return StreamStateUpdateResponse(
+        revision=(await snapshot_versions(client, [campaign_id]))[campaign_id],
         campaign_id=campaign_id,
         stream_id=stream_id,
         state=resolved_state,
@@ -232,8 +244,8 @@ async def _set_stream_state(
 @router.post("/{id}/enable", response_model=StreamStateUpdateResponse)
 async def enable_stream(
     id: int,  # noqa: A002
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    db: AsyncSession = Depends(get_db),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> StreamStateUpdateResponse:
     """Включает поток в Keitaro."""
     return await _set_stream_state(id, "enable", db, client)
@@ -242,8 +254,8 @@ async def enable_stream(
 @router.post("/{id}/disable", response_model=StreamStateUpdateResponse)
 async def disable_stream(
     id: int,  # noqa: A002
-    db: Session = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    db: AsyncSession = Depends(get_db),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> StreamStateUpdateResponse:
     """Ставит поток на паузу в Keitaro."""
     return await _set_stream_state(id, "disable", db, client)

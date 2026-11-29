@@ -54,7 +54,17 @@ async def gather_bounded[T](coros: Sequence[Coroutine[Any, Any, T]], limit: int 
         async with semaphore:
             return await coro
 
-    return list(await asyncio.gather(*(_run(c) for c in coros)))
+    tasks = [asyncio.create_task(_run(c)) for c in coros]
+    try:
+        return list(await asyncio.gather(*tasks))
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+    finally:
+        for coro in coros:
+            coro.close()
 
 
 async def fetch_all_campaigns(

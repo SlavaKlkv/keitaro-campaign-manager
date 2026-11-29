@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import StreamOfferSnapshot
 from app.profiles import get_active_profile_id
@@ -153,8 +153,8 @@ def compute_stream_replacement(
     return before, after, None
 
 
-def upsert_stream_snapshots(
-    db: Session,
+async def upsert_stream_snapshots(
+    db: AsyncSession,
     *,
     campaign_id: int,
     stream_id: int,
@@ -178,10 +178,12 @@ def upsert_stream_snapshots(
     if preloaded_existing is not None:
         existing = preloaded_existing
     else:
-        rows = db.scalars(
-            select(StreamOfferSnapshot).where(
-                StreamOfferSnapshot.profile_id == resolved_profile,
-                StreamOfferSnapshot.stream_id == stream_id,
+        rows = (
+            await db.scalars(
+                select(StreamOfferSnapshot).where(
+                    StreamOfferSnapshot.profile_id == resolved_profile,
+                    StreamOfferSnapshot.stream_id == stream_id,
+                )
             )
         ).all()
         existing = {row.offer_id: row for row in rows}
@@ -210,39 +212,39 @@ def upsert_stream_snapshots(
 
     if commit:
         try:
-            db.commit()
+            await db.commit()
         except Exception as exc:
             logger.warning("Не удалось сохранить снимки потока #%d: %s", stream_id, exc)
-            db.rollback()
+            await db.rollback()
 
 
-def delete_campaign_snapshots(db: Session, campaign_id: int, profile_id: str | None = None) -> None:
+async def delete_campaign_snapshots(db: AsyncSession, campaign_id: int, profile_id: str | None = None) -> None:
     """Удаляет снимки потоков при удалении кампании."""
     resolved_profile = (profile_id or get_active_profile_id()).strip() or "default"
     try:
-        db.execute(
+        await db.execute(
             delete(StreamOfferSnapshot).where(
                 StreamOfferSnapshot.profile_id == resolved_profile,
                 StreamOfferSnapshot.campaign_id == campaign_id,
             )
         )
-        db.commit()
+        await db.commit()
     except Exception as exc:
         logger.warning("Не удалось удалить снимки кампании #%d: %s", campaign_id, exc)
-        db.rollback()
+        await db.rollback()
 
 
-def delete_stream_snapshots(db: Session, stream_id: int, profile_id: str | None = None) -> None:
+async def delete_stream_snapshots(db: AsyncSession, stream_id: int, profile_id: str | None = None) -> None:
     """Удаляет снимки потока при его удалении."""
     resolved_profile = (profile_id or get_active_profile_id()).strip() or "default"
     try:
-        db.execute(
+        await db.execute(
             delete(StreamOfferSnapshot).where(
                 StreamOfferSnapshot.profile_id == resolved_profile,
                 StreamOfferSnapshot.stream_id == stream_id,
             )
         )
-        db.commit()
+        await db.commit()
     except Exception as exc:
         logger.warning("Не удалось удалить снимки потока #%d: %s", stream_id, exc)
-        db.rollback()
+        await db.rollback()

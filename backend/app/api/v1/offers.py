@@ -5,8 +5,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from app.deps import get_keitaro_client
 from app.exceptions import NotFoundError
+from app.guarded_client import get_guarded_client
 from app.keitaro import KeitaroClientProtocol, KeitaroError
 from app.keitaro_helpers import extract_rows
 from app.schemas import OfferDetailResponse, OfferItem, OfferUsageResponse, OfferUsageStreamItem
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/offers", tags=["offers"])
 @router.get("/{id}", response_model=OfferDetailResponse)
 async def get_offer_detail(
     id: int,  # noqa: A002
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> OfferDetailResponse:
     """Возвращает детальную информацию об оффере по ID из Keitaro."""
     offer_id = id
@@ -57,7 +57,7 @@ async def get_offer_detail(
 @router.get("/{id}/usage", response_model=OfferUsageResponse)
 async def get_offer_usage(
     id: int,  # noqa: A002
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> OfferUsageResponse:
     """Возвращает список всех кампаний и потоков, где используется указанный оффер."""
     offer_id = id

@@ -6,7 +6,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import get_keitaro_client
 from app.keitaro import KeitaroError
@@ -158,10 +158,10 @@ def test_get_meta_returns_catalogs_and_defaults(client_with_fake_kt: TestClient)
     assert len(data["offers"]) == 2
 
 
-def test_create_campaign_creates_two_streams_and_logs_operation(
+async def test_create_campaign_creates_two_streams_and_logs_operation(
     client_with_fake_kt: TestClient,
     fake_keitaro: FakeKeitaroClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """POST /api/v1/campaigns создаёт кампанию с ротацией по позиции, CPC, 2 потоками и пишет лог в БД."""
     resp = client_with_fake_kt.post(
@@ -196,7 +196,7 @@ def test_create_campaign_creates_two_streams_and_logs_operation(
     assert flow2["schema"] == "landings"
     assert flow2["offers"] == [{"offer_id": 18001, "share": 100, "state": "active"}]
 
-    logs = db_session.scalars(select(OperationLog)).all()
+    logs = (await db_session.scalars(select(OperationLog))).all()
     assert len(logs) == 1
     assert logs[0].operation == "campaign.create"
     assert logs[0].status == "success"
@@ -219,9 +219,9 @@ def test_create_campaign_rejects_unknown_offer(client_with_fake_kt: TestClient) 
     assert resp.status_code == 422
 
 
-def test_create_campaign_deletes_campaign_on_stream_failure(
+async def test_create_campaign_deletes_campaign_on_stream_failure(
     api_client: TestClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """При ошибке создания второго потока кампания удаляется и пишется error-лог."""
     broken = FakeKeitaroClient(fail_second_stream=True)
@@ -248,14 +248,14 @@ def test_create_campaign_deletes_campaign_on_stream_failure(
     assert resp.status_code == 502
     assert broken.deleted_campaigns == [777]
     assert broken.disabled_campaigns == []
-    logs = db_session.scalars(select(OperationLog)).all()
+    logs = (await db_session.scalars(select(OperationLog))).all()
     assert len(logs) == 1
     assert logs[0].status == "error"
 
 
-def test_create_campaign_falls_back_to_disable_when_delete_fails(
+async def test_create_campaign_falls_back_to_disable_when_delete_fails(
     api_client: TestClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """Если при откате не удалось удалить кампанию, выполняется fallback-отключение."""
     broken = FakeKeitaroClient(fail_second_stream=True, fail_delete_campaign=True)
@@ -282,7 +282,7 @@ def test_create_campaign_falls_back_to_disable_when_delete_fails(
     assert resp.status_code == 502
     assert broken.deleted_campaigns == []
     assert broken.disabled_campaigns == [777]
-    logs = db_session.scalars(select(OperationLog)).all()
+    logs = (await db_session.scalars(select(OperationLog))).all()
     assert len(logs) == 1
     assert logs[0].status == "error"
 
@@ -315,9 +315,9 @@ def test_create_campaign_rejects_unknown_catalog_refs(
     assert resp.status_code == 422
 
 
-def test_campaign_not_found_and_stream_validation_errors(
+async def test_campaign_not_found_and_stream_validation_errors(
     api_client: TestClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """Проверяет 404/409/422 для отсутствующих кампаний и потоков и ошибку reorder."""
     broken = FakeKeitaroClient(fail_update_stream=True)
@@ -364,7 +364,7 @@ def test_campaign_not_found_and_stream_validation_errors(
     finally:
         app.dependency_overrides.pop(get_keitaro_client, None)
 
-    logs = db_session.scalars(select(OperationLog)).all()
+    logs = (await db_session.scalars(select(OperationLog))).all()
     assert len(logs) == 1
     assert logs[0].operation == "stream.reorder"
     assert logs[0].status == "error"

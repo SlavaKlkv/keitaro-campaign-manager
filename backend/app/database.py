@@ -1,12 +1,12 @@
-"""Подключение к PostgreSQL, управление сессиями SQLAlchemy и запись журнала операций."""
+"""Асинхронные сессии PostgreSQL и запись журнала операций."""
 
-from collections.abc import Generator
+from collections.abc import AsyncGenerator
 import logging
 from typing import Any
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
 
 from app.config import get_settings
 
@@ -17,46 +17,41 @@ class Base(DeclarativeBase):
     """Базовый класс декларативных моделей SQLAlchemy."""
 
 
-def build_engine(database_url: str | None = None) -> Engine:
-    """Создаёт SQLAlchemy Engine с учётом диалекта БД."""
+def build_engine(database_url: str | None = None) -> AsyncEngine:
+    """Выбирает async-драйвер; psycopg 3 поддерживает оба режима с тем же URL."""
     url = database_url or get_settings().database_url
     if url.startswith("sqlite"):
-        return create_engine(url, pool_pre_ping=True, connect_args={"check_same_thread": False})
-    return create_engine(
-        url,
-        pool_pre_ping=True,
-        pool_size=10,
-        max_overflow=20,
-        pool_recycle=1800,
-    )
+        url = url.replace("sqlite://", "sqlite+aiosqlite://", 1)
+        return create_async_engine(url, pool_pre_ping=True)
+    return create_async_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=20, pool_recycle=1800)
 
 
 engine = build_engine()
-SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+SessionLocal = async_sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
-def get_db() -> Generator[Session]:
-    """Dependency FastAPI, выдающий сессию БД на время обработки запроса."""
-    with SessionLocal() as session:
+async def get_db() -> AsyncGenerator[AsyncSession]:
+    """Выдаёт отдельную сессию на запрос, закрывая незавершённые транзакции при выходе."""
+    async with SessionLocal() as session:
         yield session
 
 
-def check_db_connection(db: Session | None = None) -> bool:
-    """Проверяет доступность базы данных простым запросом SELECT 1."""
+async def check_db_connection(db: AsyncSession | None = None) -> bool:
+    """Проверяет доступность БД без блокировки event loop."""
     try:
         if db is not None:
-            db.execute(text("SELECT 1"))
-            return True
-        with SessionLocal() as session:
-            session.execute(text("SELECT 1"))
-            return True
+            await db.execute(text("SELECT 1"))
+        else:
+            async with SessionLocal() as session:
+                await session.execute(text("SELECT 1"))
+        return True
     except Exception as exc:
         logger.warning("Проверка подключения к БД завершилась ошибкой: %s", exc)
         return False
 
 
-def log_operation(
-    db: Session,
+async def log_operation(
+    db: AsyncSession,
     *,
     operation: str,
     resource_type: str,
@@ -66,23 +61,25 @@ def log_operation(
     actor: str | None = None,
     details: dict[str, Any] | None = None,
 ) -> None:
-    """Фиксирует операцию в таблице operation_logs без прерывания основного потока при сбое записи."""
+    """Фиксирует событие; сбой локального журнала не отменяет уже выполненную запись Keitaro."""
     from app.auth import get_current_actor
     from app.models import OperationLog
+    from app.profiles import get_active_profile_id
 
-    resolved_actor = actor if actor is not None else get_current_actor()
     try:
-        entry = OperationLog(
-            operation=operation,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            summary=summary,
-            status=status,
-            actor=resolved_actor,
-            details=details,
+        db.add(
+            OperationLog(
+                profile_id=get_active_profile_id(),
+                operation=operation,
+                resource_type=resource_type,
+                resource_id=resource_id,
+                summary=summary,
+                status=status,
+                actor=actor if actor is not None else get_current_actor(),
+                details=details,
+            )
         )
-        db.add(entry)
-        db.commit()
+        await db.commit()
     except Exception as exc:
         logger.warning("Не удалось записать событие %s в operation_logs: %s", operation, exc)
-        db.rollback()
+        await db.rollback()

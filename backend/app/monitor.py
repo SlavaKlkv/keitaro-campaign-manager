@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.database import SessionLocal, log_operation
@@ -119,7 +119,7 @@ async def send_health_alerts(
 
 async def run_health_audit_and_notify(
     client: KeitaroClientProtocol,
-    db: Session,
+    db: AsyncSession,
     settings: Settings,
     *,
     manual: bool = False,
@@ -173,7 +173,7 @@ async def run_health_audit_and_notify(
     if manual or delivered or errors:
         resolved_actor = actor if actor is not None else (None if manual else "system:health_monitor")
         profile_suffix = f" ({profile_name})" if profile_name else ""
-        log_operation(
+        await log_operation(
             db,
             operation="health.notify",
             resource_type="campaign",
@@ -215,7 +215,7 @@ async def health_monitor_loop(interval_seconds: int) -> None:
             try:
                 if profile.demo_mode:
                     demo_client = get_demo_keitaro_client(profile.id)
-                    with SessionLocal() as db:
+                    async with SessionLocal() as db:
                         await run_health_audit_and_notify(
                             demo_client,
                             db,
@@ -229,7 +229,7 @@ async def health_monitor_loop(interval_seconds: int) -> None:
                         base_url=profile.base_url,
                         api_key=profile.api_key,
                     ) as live_client:
-                        with SessionLocal() as db:
+                        async with SessionLocal() as db:
                             await run_health_audit_and_notify(
                                 live_client,
                                 db,

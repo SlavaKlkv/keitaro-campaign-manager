@@ -3,6 +3,8 @@
 from fastapi import APIRouter
 
 from app.api.v1.bulk import router as bulk_router
+from app.api.v1.campaign_health import router as campaign_health_router
+from app.api.v1.campaign_streams import router as campaign_streams_router
 from app.api.v1.campaigns import router as campaigns_router
 from app.api.v1.logs import router as logs_router
 from app.api.v1.meta import router as meta_router
@@ -17,6 +19,8 @@ router = APIRouter(prefix="/api/v1")
 router.include_router(meta_router)
 router.include_router(offers_router)
 router.include_router(bulk_router)
+router.include_router(campaign_health_router)
+router.include_router(campaign_streams_router)
 router.include_router(campaigns_router)
 router.include_router(streams_router)
 router.include_router(templates_router)

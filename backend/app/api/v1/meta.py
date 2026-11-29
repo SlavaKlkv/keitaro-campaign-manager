@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from app.cache import meta_cache
 from app.config import get_settings
 from app.demo_keitaro import DemoKeitaroClient
-from app.deps import get_keitaro_client
+from app.guarded_client import get_guarded_client
 from app.keitaro import KeitaroClientProtocol
 from app.keitaro_helpers import extract_rows, pick_default_id
 from app.profiles import get_active_profile_id, list_configured_profiles, resolve_profile
@@ -32,7 +32,7 @@ def _resolve_default_id(
 @router.get("/meta", response_model=MetaResponse)
 async def get_meta(
     refresh: bool = Query(default=False, description="Принудительно сбросить кэш и обновить справочники из Keitaro"),
-    client: KeitaroClientProtocol = Depends(get_keitaro_client),
+    client: KeitaroClientProtocol = Depends(get_guarded_client),
 ) -> MetaResponse:
     """Параллельно загружает справочники из Keitaro с кэшированием по KEITARO_CACHE_TTL_SECONDS."""
     settings = get_settings()

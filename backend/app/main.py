@@ -27,6 +27,7 @@ from app.auth import (
     unauthorized_response,
     warn_if_partial_auth_config,
 )
+from app.concurrency import close_lock_engines
 from app.config import get_settings
 from app.database import engine
 from app.deps import close_all_keitaro_clients
@@ -70,7 +71,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     finally:
         await stop_background_task(task)
         await close_all_keitaro_clients()
-        engine.dispose()
+        await close_lock_engines()
+        await engine.dispose()
 
 
 def create_app() -> FastAPI:

@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.demo_keitaro import DemoKeitaroClient, get_demo_keitaro_client
@@ -42,9 +42,9 @@ def test_request_id_and_security_headers(demo_api_client: TestClient) -> None:
     assert resp_custom.headers.get("X-Request-ID") == "trace-abc-123"
 
 
-def test_push_without_prior_fetch_saves_snapshots_and_delete_cleans_up(
+async def test_push_without_prior_fetch_saves_snapshots_and_delete_cleans_up(
     demo_api_client: TestClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """PUSH TO KT без предварительного GET /streams не падает на дубликатах, а DELETE чистит снимки."""
     push_resp = demo_api_client.put(
@@ -58,23 +58,28 @@ def test_push_without_prior_fetch_saves_snapshots_and_delete_cleans_up(
     )
     assert push_resp.status_code == 200
 
-    snaps_after_push = db_session.scalars(
-        select(StreamOfferSnapshot).where(StreamOfferSnapshot.stream_id == 1002)
+    snaps_after_push = (
+        await db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.stream_id == 1002))
     ).all()
     assert {s.offer_id for s in snaps_after_push} == {18001, 18002, 18003}
 
     del_stream = demo_api_client.delete("/api/v1/streams/1002")
     assert del_stream.status_code == 200
-    snaps_after_stream_del = db_session.scalars(
-        select(StreamOfferSnapshot).where(StreamOfferSnapshot.stream_id == 1002)
+    snaps_after_stream_del = (
+        await db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.stream_id == 1002))
     ).all()
     assert snaps_after_stream_del == []
 
     # Создаём снимок для кампании #102 и проверяем очистку при DELETE /campaigns/102
     assert demo_api_client.get("/api/v1/campaigns/102/streams").status_code == 200
-    assert len(db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.campaign_id == 102)).all()) == 2
+    assert (
+        len((await db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.campaign_id == 102))).all())
+        == 2
+    )
     assert demo_api_client.delete("/api/v1/campaigns/102").status_code == 200
-    assert db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.campaign_id == 102)).all() == []
+    assert (
+        await db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.campaign_id == 102))
+    ).all() == []
 
 
 def test_bulk_create_and_clone_rollback_via_delete_on_stream_failure(api_client: TestClient) -> None:

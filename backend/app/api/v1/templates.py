@@ -4,11 +4,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import desc, select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db, log_operation
 from app.exceptions import NotFoundError
 from app.models import CampaignTemplate
+from app.profiles import get_active_profile_id
 from app.schemas import CampaignTemplateCreateRequest, CampaignTemplateItem
 
 router = APIRouter(prefix="/templates", tags=["templates"])
@@ -26,33 +27,34 @@ def _to_item(row: CampaignTemplate) -> CampaignTemplateItem:
 
 
 @router.get("", response_model=list[CampaignTemplateItem])
-def list_templates(
+async def list_templates(
     kind: Literal["campaign", "split"] | None = Query(default=None, description="Фильтр по типу шаблона"),
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> list[CampaignTemplateItem]:
     """Возвращает список сохранённых шаблонов кампаний и пресетов сплитов."""
-    stmt = select(CampaignTemplate)
+    stmt = select(CampaignTemplate).where(CampaignTemplate.profile_id == get_active_profile_id())
     if kind is not None:
         stmt = stmt.where(CampaignTemplate.kind == kind)
-    rows = db.scalars(stmt.order_by(desc(CampaignTemplate.id))).all()
+    rows = (await db.scalars(stmt.order_by(desc(CampaignTemplate.id)))).all()
     return [_to_item(row) for row in rows]
 
 
 @router.post("", response_model=CampaignTemplateItem, status_code=status.HTTP_201_CREATED)
-def create_template(
+async def create_template(
     payload: CampaignTemplateCreateRequest,
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> CampaignTemplateItem:
     """Сохраняет новый шаблон кампании или пресет сплита в PostgreSQL."""
     entry = CampaignTemplate(
+        profile_id=get_active_profile_id(),
         name=payload.name,
         kind=payload.kind,
         payload=payload.payload,
     )
     db.add(entry)
-    db.commit()
-    db.refresh(entry)
-    log_operation(
+    await db.commit()
+    await db.refresh(entry)
+    await log_operation(
         db,
         operation="template.create",
         resource_type="template",
@@ -65,19 +67,19 @@ def create_template(
 
 
 @router.delete("/{id}", status_code=status.HTTP_200_OK)
-def delete_template(
+async def delete_template(
     id: int,  # noqa: A002
-    db: Session = Depends(get_db),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     """Удаляет шаблон по ID."""
-    entry = db.get(CampaignTemplate, id)
-    if entry is None:
+    entry = await db.get(CampaignTemplate, id)
+    if entry is None or entry.profile_id != get_active_profile_id():
         raise NotFoundError(f"Шаблон #{id} не найден")
     name = entry.name
     kind = entry.kind
-    db.delete(entry)
-    db.commit()
-    log_operation(
+    await db.delete(entry)
+    await db.commit()
+    await log_operation(
         db,
         operation="template.delete",
         resource_type="template",

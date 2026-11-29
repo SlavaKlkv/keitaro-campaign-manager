@@ -3,10 +3,11 @@
 import asyncio
 from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import log_operation
 from app.exceptions import BadRequestError, NotFoundError
+from app.guarded_client import validate_write_targets
 from app.keitaro import KeitaroClientProtocol, KeitaroError
 from app.keitaro_helpers import extract_rows
 from app.schemas import (
@@ -175,7 +176,7 @@ async def diff_campaigns_service(
 
 async def align_campaigns_service(
     payload: CampaignDiffRequest,
-    db: Session,
+    db: AsyncSession,
     client: KeitaroClientProtocol,
 ) -> CampaignDiffAlignResponse:
     """Выравнивает состав и доли офферов (landings-потоков) целевых кампаний по эталонной кампании."""
@@ -208,6 +209,14 @@ async def align_campaigns_service(
         limit=8,
     )
 
+    await validate_write_targets(
+        client,
+        [
+            cid
+            for cid, cmp, _, error in fetched
+            if error is None and isinstance(cmp, dict) and cmp.get("id") is not None
+        ],
+    )
     results: list[CampaignDiffAlignItem] = []
     for target_id, tgt_cmp, tgt_streams_raw, fetch_error in fetched:
         if fetch_error is not None:
@@ -260,7 +269,7 @@ async def align_campaigns_service(
                     }
                     for item in clean_offers
                 ]
-                upsert_stream_snapshots(
+                await upsert_stream_snapshots(
                     db,
                     campaign_id=target_id,
                     stream_id=tgt_stream_id,
@@ -288,7 +297,7 @@ async def align_campaigns_service(
 
     succeeded = sum(1 for r in results if r.status == "success")
     failed = len(results) - succeeded
-    log_operation(
+    await log_operation(
         db,
         operation="bulk.campaign.align",
         resource_type="campaign",

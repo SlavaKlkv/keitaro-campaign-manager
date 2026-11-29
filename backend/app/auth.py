@@ -65,7 +65,9 @@ def verify_basic_auth_header(header_value: str | None, settings: Settings) -> st
     username, password = decoded.split(":", 1)
     expected_user = settings.auth_username.strip()
     expected_pass = settings.auth_password.get_secret_value()
-    if secrets.compare_digest(username, expected_user) and secrets.compare_digest(password, expected_pass):
+    if secrets.compare_digest(username.encode(), expected_user.encode()) and secrets.compare_digest(
+        password.encode(), expected_pass.encode()
+    ):
         return username
     return None
 

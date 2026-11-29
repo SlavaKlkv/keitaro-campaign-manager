@@ -6,7 +6,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import get_keitaro_client
 from app.keitaro import KeitaroError
@@ -116,10 +116,10 @@ def test_get_campaign_streams_enriches_offers_and_sorts_by_position(
     assert [o["name"] for o in streams[1]["offers"]] == ["11112 Oxys", "Miaflow"]
 
 
-def test_update_stream_offers_pushes_to_keitaro_and_logs(
+async def test_update_stream_offers_pushes_to_keitaro_and_logs(
     editor_client: TestClient,
     fake_editor_kt: FakeEditorKeitaroClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """PUT /api/v1/campaigns/{id}/streams/{stream_id}/offers обновляет поток и пишет лог."""
     resp = editor_client.put(
@@ -139,7 +139,7 @@ def test_update_stream_offers_pushes_to_keitaro_and_logs(
     assert sid == 502
     assert len(sent_payload["offers"]) == 3
 
-    logs = db_session.scalars(select(OperationLog)).all()
+    logs = (await db_session.scalars(select(OperationLog))).all()
     assert len(logs) == 1
     assert logs[0].operation == "stream.offers.update"
     assert logs[0].status == "success"
@@ -163,9 +163,9 @@ def test_update_stream_offers_validates_sum_100_and_schema(
     assert wrong_schema.status_code == 409
 
 
-def test_update_stream_offers_logs_error_when_keitaro_fails(
+async def test_update_stream_offers_logs_error_when_keitaro_fails(
     api_client: TestClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """При ошибке Keitaro API возвращается 502 и фиксируется error-запись в журнале."""
     broken = FakeEditorKeitaroClient(fail_update=True)
@@ -183,6 +183,6 @@ def test_update_stream_offers_logs_error_when_keitaro_fails(
         app.dependency_overrides.pop(get_keitaro_client, None)
 
     assert resp.status_code == 502
-    logs = db_session.scalars(select(OperationLog)).all()
+    logs = (await db_session.scalars(select(OperationLog))).all()
     assert len(logs) == 1
     assert logs[0].status == "error"

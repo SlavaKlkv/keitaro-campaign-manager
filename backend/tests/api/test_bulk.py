@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import get_keitaro_client
 from app.main import app
@@ -135,9 +135,9 @@ class FakeBulkKeitaro:
         return deepcopy(self.streams[stream_id])
 
 
-def test_bulk_create_handles_valid_and_invalid_rows_independently(
+async def test_bulk_create_handles_valid_and_invalid_rows_independently(
     api_client: TestClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """POST /api/v1/campaigns/bulk создаёт валидные строки и фиксирует ошибки по невалидным."""
     fake = FakeBulkKeitaro()
@@ -170,7 +170,7 @@ def test_bulk_create_handles_valid_and_invalid_rows_independently(
         assert data["results"][1]["status"] == "error"
         assert data["results"][2]["status"] == "success"
 
-        logs = db_session.scalars(select(OperationLog)).all()
+        logs = (await db_session.scalars(select(OperationLog))).all()
         assert len(logs) == 3
     finally:
         app.dependency_overrides.pop(get_keitaro_client, None)
@@ -210,9 +210,9 @@ def test_clone_campaign_to_geos_replaces_country_filter_and_copies_offers(
         app.dependency_overrides.pop(get_keitaro_client, None)
 
 
-def test_bulk_offer_replace_preview_and_apply_for_replace_and_disable(
+async def test_bulk_offer_replace_preview_and_apply_for_replace_and_disable(
     api_client: TestClient,
-    db_session: Session,
+    db_session: AsyncSession,
 ) -> None:
     """Предпросмотр и применение замены/отключения оффера пересчитывают доли до 100% и пишут журнал."""
     fake = FakeBulkKeitaro()
@@ -255,7 +255,7 @@ def test_bulk_offer_replace_preview_and_apply_for_replace_and_disable(
             {"offer_id": 18003, "share": 100, "state": "active"},
         ]
 
-        logs = db_session.scalars(select(OperationLog)).all()
+        logs = (await db_session.scalars(select(OperationLog))).all()
         assert len(logs) == 2
         assert all(log.operation == "bulk.offer.replace" for log in logs)
     finally:

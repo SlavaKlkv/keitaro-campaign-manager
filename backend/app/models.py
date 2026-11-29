@@ -14,6 +14,9 @@ class OperationLog(Base):
 
     __tablename__ = "operation_logs"
 
+    profile_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default", index=True
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     operation: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     resource_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
@@ -35,6 +38,9 @@ class CampaignTemplate(Base):
 
     __tablename__ = "campaign_templates"
 
+    profile_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="default", server_default="default", index=True
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String(24), nullable=False, index=True)

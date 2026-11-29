@@ -6,7 +6,7 @@ import httpx
 from pydantic import SecretStr
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
 from app.auth import resolve_actor, verify_basic_auth_header
@@ -43,9 +43,9 @@ def _make_settings(**overrides: object) -> Settings:
     )
 
 
-def test_upsert_stream_snapshots_deduplicates_and_isolates_by_profile(db_session: Session) -> None:
+async def test_upsert_stream_snapshots_deduplicates_and_isolates_by_profile(db_session: AsyncSession) -> None:
     """Дубликаты offer_id в before+after не вызывают IntegrityError и изолируются по profile_id."""
-    upsert_stream_snapshots(
+    await upsert_stream_snapshots(
         db_session,
         campaign_id=10,
         stream_id=502,
@@ -57,7 +57,7 @@ def test_upsert_stream_snapshots_deduplicates_and_isolates_by_profile(db_session
             {"offer_id": 18003, "name": "Offer C", "share": 30},
         ],
     )
-    upsert_stream_snapshots(
+    await upsert_stream_snapshots(
         db_session,
         campaign_id=10,
         stream_id=502,
@@ -65,14 +65,18 @@ def test_upsert_stream_snapshots_deduplicates_and_isolates_by_profile(db_session
         offers=[{"offer_id": 18001, "name": "Stage Name", "share": 100}],
     )
 
-    prod_rows = db_session.scalars(
-        select(StreamOfferSnapshot)
-        .where(StreamOfferSnapshot.profile_id == "prod", StreamOfferSnapshot.stream_id == 502)
-        .order_by(StreamOfferSnapshot.offer_id)
+    prod_rows = (
+        await db_session.scalars(
+            select(StreamOfferSnapshot)
+            .where(StreamOfferSnapshot.profile_id == "prod", StreamOfferSnapshot.stream_id == 502)
+            .order_by(StreamOfferSnapshot.offer_id)
+        )
     ).all()
-    stage_rows = db_session.scalars(
-        select(StreamOfferSnapshot).where(
-            StreamOfferSnapshot.profile_id == "stage", StreamOfferSnapshot.stream_id == 502
+    stage_rows = (
+        await db_session.scalars(
+            select(StreamOfferSnapshot).where(
+                StreamOfferSnapshot.profile_id == "stage", StreamOfferSnapshot.stream_id == 502
+            )
         )
     ).all()
 

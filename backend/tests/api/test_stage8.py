@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.demo_keitaro import DemoKeitaroClient, get_demo_keitaro_client
 from app.deps import get_keitaro_client
@@ -24,7 +24,7 @@ def demo_api_client(api_client: TestClient) -> TestClient:
     return api_client
 
 
-def test_campaign_enable_disable_and_bulk_state(demo_api_client: TestClient, db_session: Session) -> None:
+async def test_campaign_enable_disable_and_bulk_state(demo_api_client: TestClient, db_session: AsyncSession) -> None:
     """Проверяет одиночное и массовое включение/паузу кампаний с записью в журнал."""
     res_disable = demo_api_client.post("/api/v1/campaigns/101/disable")
     assert res_disable.status_code == 200
@@ -44,7 +44,7 @@ def test_campaign_enable_disable_and_bulk_state(demo_api_client: TestClient, db_
     assert body["succeeded"] == 2
     assert body["failed"] == 1
 
-    logs = db_session.scalars(select(OperationLog)).all()
+    logs = (await db_session.scalars(select(OperationLog))).all()
     ops = {row.operation for row in logs}
     assert {"campaign.disable", "campaign.enable", "bulk.campaign.disable"}.issubset(ops)
 
