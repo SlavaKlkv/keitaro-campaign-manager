@@ -319,6 +319,8 @@ code {
 .section-head > :last-child:not(:first-child),
 .result-head > :last-child:not(:first-child) {
   flex-shrink: 0;
+  /* Не даём блоку действий выйти за край карточки на узких экранах: кнопки переносятся */
+  max-width: 100%;
 }
 
 .card-head h2,
