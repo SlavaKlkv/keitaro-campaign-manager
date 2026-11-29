@@ -215,16 +215,6 @@ class DemoKeitaroClient:
             },
         }
 
-        self._offer_metrics: dict[int, dict[str, float | int]] = {
-            18001: {"clicks": 420, "conversions": 26, "revenue": 520.0},
-            18002: {"clicks": 380, "conversions": 15, "revenue": 285.0},
-            18003: {"clicks": 190, "conversions": 7, "revenue": 112.0},
-            18004: {"clicks": 510, "conversions": 34, "revenue": 748.0},
-            18005: {"clicks": 260, "conversions": 12, "revenue": 216.0},
-            18006: {"clicks": 15, "conversions": 1, "revenue": 18.0},
-            18007: {"clicks": 12, "conversions": 0, "revenue": 0.0},
-        }
-
     async def __aenter__(self) -> DemoKeitaroClient:
         return self
 
@@ -268,10 +258,20 @@ class DemoKeitaroClient:
         return deepcopy(record)
 
     async def update_campaign(self, campaign_id: int, payload: dict[str, Any]) -> dict[str, Any]:
-        if campaign_id not in self._campaigns:
+        cmp_row = self._campaigns.get(campaign_id)
+        if cmp_row is None or cmp_row.get("state") == "deleted":
             raise KeitaroError(f"Кампания #{campaign_id} не найдена", status_code=502, upstream_status=404)
-        self._campaigns[campaign_id].update(deepcopy(payload))
-        return deepcopy(self._campaigns[campaign_id])
+        data = deepcopy(payload)
+        cmp_row.update(data)
+        if "domain_id" in data:
+            domain_row = next((d for d in self._domains if d["id"] == data["domain_id"]), None)
+            if domain_row:
+                cmp_row["domain"] = domain_row["name"]
+        if "group_id" in data:
+            group_row = next((g for g in self._groups if g["id"] == data["group_id"]), None)
+            if group_row:
+                cmp_row["group"] = group_row["name"]
+        return deepcopy(cmp_row)
 
     async def delete_campaign(self, campaign_id: int) -> None:
         if campaign_id not in self._campaigns:
@@ -347,51 +347,6 @@ class DemoKeitaroClient:
 
     async def list_traffic_sources(self) -> list[dict[str, Any]]:
         return deepcopy(self._traffic_sources)
-
-    # --- Reports ---
-
-    async def build_report(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Генерирует синтетический отчёт по офферам кампании для DEMO_MODE."""
-        campaign_id: int | None = None
-        for flt in payload.get("filters") or []:
-            if isinstance(flt, dict) and flt.get("name") == "campaign_id" and flt.get("expression"):
-                campaign_id = int(flt["expression"][0])
-                break
-
-        interval = (payload.get("range") or {}).get("interval", "7 days")
-        factor = 0.25 if "today" in str(interval) else (3.0 if "30" in str(interval) else 1.0)
-
-        offer_ids: set[int] = set()
-        if campaign_id is not None and campaign_id in self._campaigns:
-            for s in self._streams.values():
-                if s.get("campaign_id") == campaign_id:
-                    for item in s.get("offers") or []:
-                        if item.get("offer_id") is not None:
-                            offer_ids.add(int(item["offer_id"]))
-        else:
-            offer_ids = {int(o["id"]) for o in self._offers}
-
-        rows: list[dict[str, Any]] = []
-        for oid in sorted(offer_ids):
-            base = self._offer_metrics.get(oid, {"clicks": 80, "conversions": 3, "revenue": 45.0})
-            clicks = max(1, int(round(float(base["clicks"]) * factor)))
-            conversions = int(round(float(base["conversions"]) * factor))
-            revenue = round(float(base["revenue"]) * factor, 2)
-            cr = round((conversions / clicks) * 100, 2) if clicks else 0.0
-            epc = round(revenue / clicks, 4) if clicks else 0.0
-            offer_meta = next((o for o in self._offers if o["id"] == oid), {})
-            rows.append(
-                {
-                    "offer_id": oid,
-                    "offer": offer_meta.get("name", f"Offer #{oid}"),
-                    "clicks": clicks,
-                    "conversions": conversions,
-                    "cr": cr,
-                    "epc": epc,
-                    "revenue": revenue,
-                }
-            )
-        return {"rows": rows, "total": len(rows)}
 
 
 _demo_client = DemoKeitaroClient()

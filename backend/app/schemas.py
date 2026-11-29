@@ -1,7 +1,7 @@
 """Pydantic-схемы запросов и ответов API."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -184,26 +184,6 @@ class CampaignStreamsResponse(BaseModel):
     campaign: CampaignSummary
     streams: list[StreamInfo]
     health: CampaignHealthSummary | None = None
-
-
-class OfferStatsItem(BaseModel):
-    """Статистика по одному офферу кампании за выбранный период."""
-
-    offer_id: int
-    offer_name: str | None = None
-    clicks: int = 0
-    conversions: int = 0
-    cr: float = 0.0
-    epc: float = 0.0
-    revenue: float = 0.0
-
-
-class CampaignStatsResponse(BaseModel):
-    """Статистика по офферам кампании за период (today / 7d / 30d)."""
-
-    campaign_id: int
-    period: str
-    offers: list[OfferStatsItem]
 
 
 class StreamOfferShareInput(BaseModel):
@@ -423,3 +403,313 @@ class BulkOfferReplaceApplyResponse(BaseModel):
     failed: int
     results: list[BulkOfferReplaceApplyResult]
     skipped_streams: list[BulkReplaceStreamSkipped]
+
+
+# --- Расширенное управление кампаниями, потоками и офферами (Этап 8) ---
+
+
+def _normalize_country_list(values: list[str]) -> list[str]:
+    """Нормализует список двухбуквенных ISO-кодов стран без дубликатов."""
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for val in values:
+        code = val.strip().upper()
+        if len(code) != 2 or not code.isalpha():
+            raise ValueError(f"Некорректный GEO-код '{val}': требуется 2 латинские буквы")
+        if code not in seen:
+            seen.add(code)
+            cleaned.append(code)
+    return cleaned
+
+
+class CampaignStateUpdateResponse(BaseModel):
+    """Ответ после включения или паузы кампании."""
+
+    campaign_id: int
+    state: str
+    updated: bool = True
+
+
+class CampaignUpdateRequest(BaseModel):
+    """Запрос на обновление метаданных существующей кампании (PUT /campaigns/{id})."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    domain_id: int | None = Field(default=None, gt=0)
+    group_id: int | None = Field(default=None, gt=0)
+    traffic_source_id: int | None = Field(default=None, gt=0)
+    cost_type: str | None = Field(default=None, pattern="^(CPC|CPM|CPA|RevShare)$")
+    state: str | None = Field(default=None, pattern="^(active|disabled)$")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        """Обрезает пробелы и запрещает пустую строку."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Название кампании не должно быть пустым")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_any_field(self) -> CampaignUpdateRequest:
+        """Проверяет, что передано хотя бы одно поле для обновления."""
+        if all(
+            v is None
+            for v in (
+                self.name,
+                self.domain_id,
+                self.group_id,
+                self.traffic_source_id,
+                self.cost_type,
+                self.state,
+            )
+        ):
+            raise ValueError("Укажите хотя бы одно поле для обновления кампании")
+        return self
+
+
+class StreamStateUpdateResponse(BaseModel):
+    """Ответ после включения или паузы потока."""
+
+    campaign_id: int
+    stream_id: int
+    state: str
+    updated: bool = True
+
+
+class StreamCreateRequest(BaseModel):
+    """Запрос на создание нового потока в кампании."""
+
+    name: str = Field(min_length=1, max_length=120)
+    stream_type: Literal["geo_redirect", "offers"]
+    country_codes: list[str] = Field(default_factory=list)
+    redirect_url: str | None = Field(default=None, max_length=500)
+    offer_id: int | None = Field(default=None, gt=0)
+    position: int | None = Field(default=None, ge=1, le=500)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        """Обрезает пробелы и запрещает пустое имя потока."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Название потока не должно быть пустым")
+        return cleaned
+
+    @field_validator("country_codes")
+    @classmethod
+    def normalize_countries(cls, values: list[str]) -> list[str]:
+        """Нормализует список GEO-кодов."""
+        return _normalize_country_list(values)
+
+    @field_validator("redirect_url")
+    @classmethod
+    def validate_redirect_url(cls, value: str | None) -> str | None:
+        """Проверяет URL редиректа, если он задан."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
+            raise ValueError("URL редиректа должен начинаться с http:// или https://")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_by_type(self) -> StreamCreateRequest:
+        """Проверяет обязательные поля в зависимости от типа потока."""
+        if self.stream_type == "geo_redirect" and not self.country_codes:
+            raise ValueError("Для Geo-потока укажите хотя бы один код страны (например, DE)")
+        if self.stream_type == "offers" and self.offer_id is None:
+            raise ValueError("Для потока с офферами укажите offer_id")
+        return self
+
+
+class StreamUpdateRequest(BaseModel):
+    """Запрос на обновление названия, GEO-фильтра и URL редиректа потока."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    country_codes: list[str] | None = None
+    redirect_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        """Обрезает пробелы и запрещает пустое имя потока."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Название потока не должно быть пустым")
+        return cleaned
+
+    @field_validator("country_codes")
+    @classmethod
+    def normalize_countries(cls, values: list[str] | None) -> list[str] | None:
+        """Нормализует список GEO-кодов, если он передан."""
+        if values is None:
+            return None
+        return _normalize_country_list(values)
+
+    @field_validator("redirect_url")
+    @classmethod
+    def validate_redirect_url(cls, value: str | None) -> str | None:
+        """Проверяет URL редиректа, если он задан."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("URL редиректа не должен быть пустым")
+        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
+            raise ValueError("URL редиректа должен начинаться с http:// или https://")
+        return cleaned
+
+    @model_validator(mode="after")
+    def validate_any_field(self) -> StreamUpdateRequest:
+        """Проверяет, что передано хотя бы одно поле для обновления."""
+        if self.name is None and self.country_codes is None and self.redirect_url is None:
+            raise ValueError("Укажите хотя бы одно поле для обновления потока")
+        return self
+
+
+class BulkCampaignStateRequest(BaseModel):
+    """Запрос на массовое включение или паузу кампаний."""
+
+    campaign_ids: list[int] = Field(min_length=1, max_length=200)
+    action: Literal["enable", "disable"]
+
+
+class BulkCampaignStateItem(BaseModel):
+    """Результат массовой смены статуса одной кампании."""
+
+    campaign_id: int
+    campaign_name: str | None = None
+    status: str
+    state: str | None = None
+    error: str | None = None
+
+
+class BulkCampaignStateResponse(BaseModel):
+    """Итог массового включения/паузы кампаний."""
+
+    action: str
+    total: int
+    succeeded: int
+    failed: int
+    results: list[BulkCampaignStateItem]
+
+
+class BulkDomainSwapRequest(BaseModel):
+    """Запрос предпросмотра или применения массовой замены домена."""
+
+    source_domain_id: int = Field(gt=0)
+    target_domain_id: int = Field(gt=0)
+    campaign_ids: list[int] | None = None
+
+    @model_validator(mode="after")
+    def validate_distinct_domains(self) -> BulkDomainSwapRequest:
+        """Запрещает замену домена на тот же самый."""
+        if self.source_domain_id == self.target_domain_id:
+            raise ValueError("Целевой домен должен отличаться от исходного")
+        return self
+
+
+class BulkDomainSwapItem(BaseModel):
+    """Строка предпросмотра или результата замены домена для одной кампании."""
+
+    campaign_id: int
+    campaign_name: str
+    old_domain_id: int | None = None
+    old_domain_name: str | None = None
+    new_domain_id: int
+    new_domain_name: str
+    status: str = "pending"
+    error: str | None = None
+
+
+class BulkDomainSwapPreviewResponse(BaseModel):
+    """Предпросмотр массовой замены домена."""
+
+    source_domain_id: int
+    target_domain_id: int
+    target_domain_name: str
+    affected_campaigns: list[BulkDomainSwapItem]
+
+
+class BulkDomainSwapApplyResponse(BaseModel):
+    """Итог применения массовой замены домена."""
+
+    source_domain_id: int
+    target_domain_id: int
+    target_domain_name: str
+    total: int
+    succeeded: int
+    failed: int
+    results: list[BulkDomainSwapItem]
+
+
+class OfferUsageStreamItem(BaseModel):
+    """Сведение об использовании оффера в конкретном потоке кампании."""
+
+    campaign_id: int
+    campaign_name: str
+    campaign_state: str | None = None
+    stream_id: int
+    stream_name: str
+    stream_state: str | None = None
+    share: int
+    offer_state: str = "active"
+
+
+class OfferUsageResponse(BaseModel):
+    """Ответ инспектора оффера («Где используется оффер»)."""
+
+    offer: OfferItem
+    total_campaigns: int
+    total_streams: int
+    usages: list[OfferUsageStreamItem]
+
+
+class BulkCampaignCleanupRequest(BaseModel):
+    """Запрос предпросмотра или удаления тестовых кампаний по префиксу имени."""
+
+    prefix: str = Field(min_length=1, max_length=60)
+    campaign_ids: list[int] | None = None
+
+    @field_validator("prefix")
+    @classmethod
+    def validate_prefix(cls, value: str) -> str:
+        """Обрезает пробелы и требует непустой префикс во избежание удаления всех кампаний."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Укажите непустой префикс имени кампаний")
+        return cleaned
+
+
+class BulkCampaignCleanupItem(BaseModel):
+    """Элемент списка кампаний для массовой уборки по префиксу."""
+
+    campaign_id: int
+    campaign_name: str
+    state: str | None = None
+    group: str | None = None
+    status: str = "pending"
+    error: str | None = None
+
+
+class BulkCampaignCleanupPreviewResponse(BaseModel):
+    """Предпросмотр массового удаления кампаний по префиксу."""
+
+    prefix: str
+    matched_campaigns: list[BulkCampaignCleanupItem]
+
+
+class BulkCampaignCleanupApplyResponse(BaseModel):
+    """Итог массового удаления кампаний по префиксу."""
+
+    prefix: str
+    total: int
+    succeeded: int
+    failed: int
+    results: list[BulkCampaignCleanupItem]
