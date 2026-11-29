@@ -102,20 +102,20 @@ docker compose up --build -d
 
 ### Backend
 
+Нужны [uv](https://docs.astral.sh/uv/) и Python 3.14. Зависимости ставятся строго по [`backend/uv.lock`](backend/uv.lock) (`--frozen` — как в Docker и CI):
+
 ```bash
 cd backend
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-alembic upgrade head
-uvicorn app.main:app --reload --port 8000
+uv sync --frozen --extra dev
+uv run alembic upgrade head
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
 Запуск unit- и API-тестов (изолированы от живого Keitaro через `httpx.MockTransport` и in-memory SQLite):
 
 ```bash
 cd backend
-pytest -v
+uv run pytest -v
 ```
 
 ### Frontend
@@ -169,7 +169,8 @@ keitaro-campaign-manager/
 │   │   ├── unit/                # Unit-тесты конфига и клиента Keitaro
 │   │   └── api/                 # API-тесты с подменённым клиентом Keitaro
 │   ├── Dockerfile
-│   └── pyproject.toml
+│   ├── pyproject.toml
+│   └── uv.lock                 # Зафиксированные версии зависимостей (uv sync --frozen)
 ├── frontend/
 │   ├── public/favicon.svg
 │   ├── src/
