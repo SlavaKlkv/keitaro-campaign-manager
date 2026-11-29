@@ -124,7 +124,7 @@ export function CampaignEditor({
       <section className="card">
         <div className="card-head">
           <div>
-            <p className="eyebrow">Настройка кампании</p>
+            <p className="eyebrow">Редактор</p>
             <h1 className="page-title">Потоки и офферы</h1>
             <p className="muted-copy">
               Изменяйте состав и доли офферов в черновике с мгновенным

@@ -10,7 +10,7 @@ import {
   setUnauthorizedHandler,
 } from "./api/client";
 import { BulkOperations } from "./components/BulkOperations";
-import { CampaignCreator } from "./components/CampaignCreator";
+import { CampaignCreateHub } from "./components/CampaignCreateHub";
 import { CampaignEditor } from "./components/CampaignEditor";
 import { ConfirmModal } from "./components/ConfirmModal";
 import { HealthBadge } from "./components/HealthBadge";
@@ -24,34 +24,57 @@ import type {
   PendingRollback,
 } from "./types";
 
-type ActiveTab = "creator" | "editor" | "bulk" | "references" | "logs";
+type ActiveTab = "create" | "editor" | "operations" | "references" | "logs";
 
 const VALID_TABS: readonly ActiveTab[] = [
-  "creator",
+  "create",
   "editor",
-  "bulk",
+  "operations",
   "references",
   "logs",
 ];
+
+/** Старые ключи вкладок из URL/localStorage → актуальные. */
+const LEGACY_TAB_MAP: Record<string, ActiveTab> = {
+  creator: "create",
+  bulk: "operations",
+};
+
 const TAB_STORAGE_KEY = "kcm-active-tab";
+
+function normalizeTab(raw: string | null): ActiveTab | null {
+  if (!raw) return null;
+  if ((VALID_TABS as readonly string[]).includes(raw)) {
+    return raw as ActiveTab;
+  }
+  return LEGACY_TAB_MAP[raw] ?? null;
+}
 
 function readInitialTab(): ActiveTab {
   if (typeof window === "undefined") {
-    return "creator";
+    return "create";
   }
-  const param = new URLSearchParams(window.location.search).get("tab");
-  if (param && (VALID_TABS as readonly string[]).includes(param)) {
-    return param as ActiveTab;
+  const params = new URLSearchParams(window.location.search);
+  const fromUrl = normalizeTab(params.get("tab"));
+  if (fromUrl) return fromUrl;
+  // Deep-link режима создания (?create=package|clone) важнее сохранённой вкладки.
+  const createMode = params.get("create");
+  if (
+    createMode === "single" ||
+    createMode === "package" ||
+    createMode === "clone"
+  ) {
+    return "create";
   }
   try {
-    const saved = window.localStorage.getItem(TAB_STORAGE_KEY);
-    if (saved && (VALID_TABS as readonly string[]).includes(saved)) {
-      return saved as ActiveTab;
-    }
+    const fromStorage = normalizeTab(
+      window.localStorage.getItem(TAB_STORAGE_KEY)
+    );
+    if (fromStorage) return fromStorage;
   } catch {
     /* Игнорируем недоступность localStorage */
   }
-  return "creator";
+  return "create";
 }
 
 function readInitialCampaignId(): number | null {
@@ -126,10 +149,13 @@ export function App() {
       /* Игнорируем недоступность localStorage */
     }
     const params = new URLSearchParams(window.location.search);
-    if (tab === "creator") {
+    if (tab === "create") {
       params.delete("tab");
     } else {
       params.set("tab", tab);
+    }
+    if (tab !== "create") {
+      params.delete("create");
     }
     if (tab === "editor" && selectedCampaignId !== null) {
       params.set("campaign", String(selectedCampaignId));
@@ -212,7 +238,7 @@ export function App() {
           href="/"
           onClick={(e) => {
             e.preventDefault();
-            switchTab("creator");
+            switchTab("create");
           }}
         >
           <Logo />
@@ -225,9 +251,9 @@ export function App() {
         <nav className="nav-tabs nav-tabs-scroll" aria-label="Разделы приложения">
           <button
             type="button"
-            className={`nav-tab ${tab === "creator" ? "active" : ""}`}
-            aria-current={tab === "creator" ? "page" : undefined}
-            onClick={() => switchTab("creator")}
+            className={`nav-tab ${tab === "create" ? "active" : ""}`}
+            aria-current={tab === "create" ? "page" : undefined}
+            onClick={() => switchTab("create")}
           >
             Создание
           </button>
@@ -237,15 +263,15 @@ export function App() {
             aria-current={tab === "editor" ? "page" : undefined}
             onClick={() => switchTab("editor")}
           >
-            Управление{editorDirty ? " *" : ""}
+            Редактор{editorDirty ? " *" : ""}
           </button>
           <button
             type="button"
-            className={`nav-tab ${tab === "bulk" ? "active" : ""}`}
-            aria-current={tab === "bulk" ? "page" : undefined}
-            onClick={() => switchTab("bulk")}
+            className={`nav-tab ${tab === "operations" ? "active" : ""}`}
+            aria-current={tab === "operations" ? "page" : undefined}
+            onClick={() => switchTab("operations")}
           >
-            Массовые
+            Операции
           </button>
           <button
             type="button"
@@ -363,8 +389,8 @@ export function App() {
             </form>
           </section>
         )}
-        {tab === "creator" && (
-          <CampaignCreator
+        {tab === "create" && (
+          <CampaignCreateHub
             meta={meta}
             metaLoading={metaLoading}
             metaError={metaError}
@@ -385,7 +411,7 @@ export function App() {
             onDirtyChange={setEditorDirty}
           />
         )}
-        {tab === "bulk" && (
+        {tab === "operations" && (
           <BulkOperations
             meta={meta}
             onOpenInEditor={(campaignId) => {

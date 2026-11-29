@@ -76,11 +76,11 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Drift Check</p>
-          <h1 className="page-title">Сравнение кампаний (Campaign Diff)</h1>
+          <p className="eyebrow">Сравнение</p>
+          <h1 className="page-title">Сравнение кампаний</h1>
           <p className="muted-copy">
-            Выберите эталонную кампанию и клоны, чтобы проверить расхождения по
-            потокам, офферам, долям и выровнять их по эталону.
+            Выберите эталонную кампанию и целевые, чтобы проверить расхождения по
+            потокам, офферам, долям и при необходимости выровнять их по эталону.
           </p>
         </div>
       </div>

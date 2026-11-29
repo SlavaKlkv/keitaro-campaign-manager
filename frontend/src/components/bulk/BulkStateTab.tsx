@@ -58,12 +58,11 @@ export function BulkStateTab({
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Статус трафика</p>
-          <h2 className="page-title">Массовое включение и пауза кампаний</h2>
+          <p className="eyebrow">Статус</p>
+          <h2 className="page-title">Включение и пауза кампаний</h2>
           <p className="muted-copy">
-            Выберите кампании вручную, по группе или с ошибками Health Audit и
-            переведите в нужный статус через <code>/enable</code> и{" "}
-            <code>/disable</code>.
+            Выберите кампании вручную, по группе или с ошибками Health и
+            переведите в активные или на паузу.
           </p>
         </div>
       </div>

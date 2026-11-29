@@ -79,8 +79,8 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
     <section className="card">
       <div className="card-head">
         <div>
-          <p className="eyebrow">Safe-page и GEO</p>
-          <h1 className="page-title">Массовое обновление фильтров и URL</h1>
+          <p className="eyebrow">Потоки</p>
+          <h1 className="page-title">Фильтры и URL потоков</h1>
           <p className="muted-copy">
             Обновите URL редиректа и/или добавьте/удалите страны в GEO-фильтрах
             выбранных кампаний с предпросмотром.
