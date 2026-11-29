@@ -84,6 +84,14 @@
   color: var(--text-2);
 }
 
+.modal-prompt-field {
+  margin: 0 0 1.25rem;
+}
+
+.modal-prompt-field input {
+  width: 100%;
+}
+
 .modal-actions {
   display: flex;
   flex-wrap: wrap;

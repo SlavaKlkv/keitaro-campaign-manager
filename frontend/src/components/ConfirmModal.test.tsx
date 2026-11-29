@@ -34,3 +34,23 @@ it("удерживает фокус, отменяет по Escape и возвр�
   expect(document.body.style.overflow).toBe("");
   trigger.remove();
 });
+
+it("в режиме prompt передаёт введённое значение", () => {
+  const onConfirm = vi.fn();
+  render(
+    <ConfirmModal
+      open
+      title="Пресет"
+      message="Название:"
+      confirmLabel="Сохранить"
+      promptDefault="Geo ES (50/50)"
+      onConfirm={onConfirm}
+      onCancel={vi.fn()}
+    />,
+  );
+  const input = screen.getByRole("textbox");
+  expect(input).toHaveProperty("value", "Geo ES (50/50)");
+  fireEvent.change(input, { target: { value: "My preset" } });
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  expect(onConfirm).toHaveBeenCalledWith("My preset");
+});

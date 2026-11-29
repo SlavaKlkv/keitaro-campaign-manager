@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import { useConfirmDialog } from "../../hooks/useConfirmDialog";
 import type {
   BulkCampaignCleanupApplyResponse,
   BulkCampaignCleanupPreviewResponse,
@@ -16,6 +17,7 @@ export function BulkCleanupTab({
   meta,
   onReloadCampaigns,
 }: BulkCleanupTabProps) {
+  const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const [cleanupPrefix, setCleanupPrefix] = useState<string>("test_");
   const [cleanupSelectedIds, setCleanupSelectedIds] = useState<number[]>([]);
   const [cleanupBusy, setCleanupBusy] = useState(false);
@@ -59,11 +61,13 @@ export function BulkCleanupTab({
   const handleApplyCleanup = async () => {
     if (!cleanupPreview) return;
     if (cleanupSelectedIds.length === 0) return;
-    if (
-      !window.confirm(
-        `Удалить ${cleanupSelectedIds.length} кампаний с префиксом «${cleanupPrefix.trim()}» из Keitaro?`,
-      )
-    ) {
+    const ok = await confirm({
+      title: "Удалить кампании?",
+      message: `Удалить ${cleanupSelectedIds.length} кампаний с префиксом «${cleanupPrefix.trim()}» из Keitaro?`,
+      confirmLabel: "Удалить",
+      variant: "danger",
+    });
+    if (!ok) {
       return;
     }
     setCleanupBusy(true);
@@ -88,6 +92,7 @@ export function BulkCleanupTab({
 
   return (
     <section className="card">
+      {confirmDialog}
       <div className="card-head">
         <div>
           <p className="eyebrow">Обслуживание</p>

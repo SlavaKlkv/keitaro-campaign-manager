@@ -37,7 +37,6 @@ vi.mock("../../api/client", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  vi.unstubAllGlobals();
 });
 
 const meta: MetaResponse = {
@@ -52,10 +51,6 @@ const meta: MetaResponse = {
 
 describe("BulkCleanupTab", () => {
   it("находит кампании и удаляет выбранные после подтверждения", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => true),
-    );
     const onReload = vi.fn().mockResolvedValue(undefined);
     render(<BulkCleanupTab meta={meta} onReloadCampaigns={onReload} />);
 
@@ -66,6 +61,7 @@ describe("BulkCleanupTab", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Удалить выбранные \(1\)/ }),
     );
+    fireEvent.click(await screen.findByRole("button", { name: "Удалить" }));
 
     await waitFor(() =>
       expect(api.applyBulkCleanup).toHaveBeenCalledWith("test_", [5], {
@@ -79,10 +75,6 @@ describe("BulkCleanupTab", () => {
   });
 
   it("отмена confirm не вызывает удаление", async () => {
-    vi.stubGlobal(
-      "confirm",
-      vi.fn(() => false),
-    );
     render(
       <BulkCleanupTab meta={meta} onReloadCampaigns={vi.fn()} />,
     );
@@ -91,6 +83,7 @@ describe("BulkCleanupTab", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Удалить выбранные \(1\)/ }),
     );
+    fireEvent.click(await screen.findByRole("button", { name: "Отмена" }));
     expect(api.applyBulkCleanup).not.toHaveBeenCalled();
   });
 
