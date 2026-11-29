@@ -439,6 +439,23 @@ export function useStreamDrafts({
     }));
   };
 
+  const dismissStreamFlash = (
+    streamId: number,
+    field: "pushSuccess" | "pushError" | "rollbackNotice",
+  ) => {
+    setStreamStates((prev) => {
+      const current = prev[streamId];
+      if (!current) return prev;
+      return {
+        ...prev,
+        [streamId]: {
+          ...current,
+          [field]: null,
+        },
+      };
+    });
+  };
+
   const acceptWrittenRevision = (
     revision?: string | null,
     previousRevision?: string | null,
@@ -481,5 +498,6 @@ export function useStreamDrafts({
     setAddQueryFocus,
     setAddQueryChange,
     setSelectOfferToAdd,
+    dismissStreamFlash,
   };
 }

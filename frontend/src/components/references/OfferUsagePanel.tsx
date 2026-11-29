@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import type { useOfferDetails } from "./useOfferDetails";
 import { renderStateBadge } from "./formatting";
+import { FlashAlert } from "../FlashAlert";
 
 export function OfferUsagePanel({
   usageOfferId,
@@ -12,6 +14,12 @@ export function OfferUsagePanel({
   ReturnType<typeof useOfferDetails>,
   "usageOfferId" | "offerUsage" | "usageLoading" | "usageError" | "closeUsage"
 > & { onOpenInEditor: (campaignId: number) => void }) {
+  const [errorHidden, setErrorHidden] = useState(false);
+
+  useEffect(() => {
+    setErrorHidden(false);
+  }, [usageError, usageOfferId]);
+
   return (
     <>
       {usageOfferId !== null && (
@@ -27,10 +35,12 @@ export function OfferUsagePanel({
             </button>
           </div>
           {usageLoading && <p className="muted-copy">Поиск кампаний…</p>}
-          {usageError && (
-            <div className="alert alert-danger" role="alert">
-              {usageError}
-            </div>
+          {usageError && !errorHidden && (
+            <FlashAlert
+              variant="danger"
+              message={usageError}
+              onDismiss={() => setErrorHidden(true)}
+            />
           )}
           {offerUsage && (
             <>

@@ -20,6 +20,7 @@ import { BulkOperations } from "./components/BulkOperations";
 import { CampaignCreateHub } from "./components/CampaignCreateHub";
 import { CampaignEditor } from "./components/CampaignEditor";
 import { ConfirmModal } from "./components/ConfirmModal";
+import { FlashAlert } from "./components/FlashAlert";
 import { HealthBadge } from "./components/HealthBadge";
 import { Logo } from "./components/Logo";
 import { OperationLogs } from "./components/OperationLogs";
@@ -337,9 +338,12 @@ export function App() {
                 />
               </div>
               {authError && (
-                <div className="alert alert-danger field-span-2" role="alert">
-                  {authError}
-                </div>
+                <FlashAlert
+                  className="field-span-2"
+                  variant="danger"
+                  message={authError}
+                  onDismiss={() => setAuthError(null)}
+                />
               )}
               <div className="btn-row field-span-2">
                 <button type="submit" className="btn btn-primary">

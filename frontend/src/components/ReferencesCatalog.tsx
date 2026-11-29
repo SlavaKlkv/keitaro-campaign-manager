@@ -7,8 +7,9 @@ import {
 import { useOfferDetails } from "./references/useOfferDetails";
 import { OfferDetailPanel } from "./references/OfferDetailPanel";
 import { OfferUsagePanel } from "./references/OfferUsagePanel";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MetaResponse } from "../types";
+import { FlashAlert } from "./FlashAlert";
 import { Pagination, readSavedPerPage } from "./Pagination";
 
 type RefSection = "offers" | "groups" | "domains" | "traffic_sources";
@@ -29,6 +30,7 @@ export function ReferencesCatalog({
   onReloadMeta,
   onOpenInEditor,
 }: ReferencesCatalogProps) {
+  const [metaErrorHidden, setMetaErrorHidden] = useState(false);
   const [section, setSection] = useState<RefSection>("offers");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -36,6 +38,10 @@ export function ReferencesCatalog({
     readSavedPerPage("referencesPerPage", 20),
   );
   const cardRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setMetaErrorHidden(false);
+  }, [metaError]);
 
   const offerDetails = useOfferDetails();
   const { selectedOfferId, handleLoadOfferDetail, handleLoadOfferUsage } =
@@ -180,10 +186,12 @@ export function ReferencesCatalog({
           </div>
         </div>
 
-        {metaError && (
-          <div className="alert alert-danger" role="alert">
-            <span>{metaError}</span>
-          </div>
+        {metaError && !metaErrorHidden && (
+          <FlashAlert
+            variant="danger"
+            message={metaError}
+            onDismiss={() => setMetaErrorHidden(true)}
+          />
         )}
 
         <div className="ref-toolbar">

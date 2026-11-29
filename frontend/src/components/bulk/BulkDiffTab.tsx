@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import { FlashAlert } from "../FlashAlert";
 import type {
   CampaignDiffAlignResponse,
   CampaignDiffResponse,
@@ -178,24 +179,21 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
       </div>
 
       {diffError && (
-        <div
-          className="alert alert-danger"
+        <FlashAlert
+          variant="danger"
+          message={diffError}
+          onDismiss={() => setDiffError(null)}
           style={{ marginTop: "0.875rem" }}
-          role="alert"
-        >
-          {diffError}
-        </div>
+        />
       )}
 
       {alignResult && (
-        <div
-          className="alert alert-success"
+        <FlashAlert
+          variant="success"
+          message={`Выровнено кампаний: ${alignResult.succeeded} из ${alignResult.total} (ошибок: ${alignResult.failed}).`}
+          onDismiss={() => setAlignResult(null)}
           style={{ marginTop: "0.875rem" }}
-          role="status"
-        >
-          Выровнено кампаний: {alignResult.succeeded} из {alignResult.total}{" "}
-          (ошибок: {alignResult.failed}).
-        </div>
+        />
       )}
 
       {diffResult && (

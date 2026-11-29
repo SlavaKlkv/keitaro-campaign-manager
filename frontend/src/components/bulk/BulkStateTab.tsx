@@ -1,6 +1,7 @@
 import { useCampaignVersions } from "./useCampaignVersions";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import { FlashAlert } from "../FlashAlert";
 import type {
   BulkCampaignStateResponse,
   CampaignHealthSummary,
@@ -26,6 +27,7 @@ export function BulkStateTab({
   const [stateGroupFilter, setStateGroupFilter] = useState<string>("");
   const [stateBusy, setStateBusy] = useState(false);
   const [stateError, setStateError] = useState<string | null>(null);
+  const [baselineErrorHidden, setBaselineErrorHidden] = useState(false);
   const [stateResult, setStateResult] =
     useState<BulkCampaignStateResponse | null>(null);
 
@@ -62,6 +64,10 @@ export function BulkStateTab({
       setStateBusy(false);
     }
   };
+
+  useEffect(() => {
+    setBaselineErrorHidden(false);
+  }, [baseline.error]);
 
   return (
     <section className="card">
@@ -236,29 +242,28 @@ export function BulkStateTab({
           Обновить версии кампаний
         </button>
       )}
-      {baseline.error && (
-        <div className="alert alert-danger" role="alert">
-          {baseline.error}
-        </div>
+      {baseline.error && !baselineErrorHidden && (
+        <FlashAlert
+          variant="danger"
+          message={baseline.error}
+          onDismiss={() => setBaselineErrorHidden(true)}
+        />
       )}
       {stateError && (
-        <div
-          className="alert alert-danger"
+        <FlashAlert
+          variant="danger"
+          message={stateError}
+          onDismiss={() => setStateError(null)}
           style={{ marginTop: "0.875rem" }}
-          role="alert"
-        >
-          {stateError}
-        </div>
+        />
       )}
       {stateResult && (
-        <div
-          className="alert alert-success"
+        <FlashAlert
+          variant="success"
+          message={`Статус (${stateResult.action}): успешно ${stateResult.succeeded} из ${stateResult.total} (ошибок: ${stateResult.failed})`}
+          onDismiss={() => setStateResult(null)}
           style={{ marginTop: "0.875rem" }}
-          role="status"
-        >
-          Статус ({stateResult.action}): успешно {stateResult.succeeded} из{" "}
-          {stateResult.total} (ошибок: {stateResult.failed})
-        </div>
+        />
       )}
     </section>
   );

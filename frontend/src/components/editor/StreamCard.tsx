@@ -1,4 +1,5 @@
 import { StreamOfferTable } from "./StreamOfferTable";
+import { FlashAlert } from "../FlashAlert";
 import type {
   CampaignTemplateItem,
   MetaResponse,
@@ -44,6 +45,10 @@ interface StreamCardProps {
   onAddOffer: (streamId: number) => void;
   onApplySplitPreset: (streamId: number, presetIdStr: string) => void;
   onSaveSplitPreset: (stream: StreamInfo) => void;
+  onDismissFlash: (
+    streamId: number,
+    field: "pushSuccess" | "pushError" | "rollbackNotice",
+  ) => void;
 }
 
 /** Карточка одного потока в редакторе кампании с таблицей долей, фильтрами и PUSH TO KT. */
@@ -83,6 +88,7 @@ export function StreamCard({
   onAddOffer,
   onApplySplitPreset,
   onSaveSplitPreset,
+  onDismissFlash,
 }: StreamCardProps) {
   const isLandings = stream.schema === "landings";
   const dirty = st ? isStreamDraftDirty(st.draft, st.baseline) : false;
@@ -300,25 +306,36 @@ export function StreamCard({
       ) : st ? (
         <div className="stack">
           {st.rollbackNotice && (
-            <div className="alert alert-warning" role="status">
-              {st.rollbackNotice}
-            </div>
+            <FlashAlert
+              variant="warning"
+              message={st.rollbackNotice}
+              onDismiss={() => onDismissFlash(stream.id, "rollbackNotice")}
+            />
           )}
           {st.validationError && (
             <div className="alert alert-danger" role="alert">
-              {st.validationError}
+              <span className="alert-message">{st.validationError}</span>
             </div>
           )}
           {st.pushError && (
-            <div className="alert alert-danger" role="alert">
-              <strong>Ошибка PUSH TO KT:</strong> {st.pushError}. Черновик
-              сохранён.
-            </div>
+            <FlashAlert
+              variant="danger"
+              message={
+                <>
+                  <strong>Ошибка PUSH TO KT:</strong> {st.pushError}. Черновик
+                  сохранён.
+                </>
+              }
+              dismissKey={st.pushError}
+              onDismiss={() => onDismissFlash(stream.id, "pushError")}
+            />
           )}
           {st.pushSuccess && (
-            <div className="alert alert-success" role="status">
-              {st.pushSuccess}
-            </div>
+            <FlashAlert
+              variant="success"
+              message={st.pushSuccess}
+              onDismiss={() => onDismissFlash(stream.id, "pushSuccess")}
+            />
           )}
 
           <StreamOfferTable

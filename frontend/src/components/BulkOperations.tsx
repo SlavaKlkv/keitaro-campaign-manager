@@ -6,6 +6,7 @@ import type {
   HealthNotifyResponse,
   MetaResponse,
 } from "../types";
+import { FlashAlert } from "./FlashAlert";
 import { BulkCleanupTab } from "./bulk/BulkCleanupTab";
 import { BulkDiffTab } from "./bulk/BulkDiffTab";
 import { BulkDomainSwapTab } from "./bulk/BulkDomainSwapTab";
@@ -149,29 +150,33 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
           </div>
         </div>
         {globalOpsError && (
-          <div
-            className="alert alert-danger"
+          <FlashAlert
+            variant="danger"
+            message={globalOpsError}
+            onDismiss={() => setGlobalOpsError(null)}
             style={{ marginTop: "0.75rem" }}
-            role="alert"
-          >
-            {globalOpsError}
-          </div>
+          />
         )}
         {notifyResult && (
-          <div
-            className="alert alert-success"
+          <FlashAlert
+            variant="success"
+            dismissKey={`notify-${notifyResult.checked_campaigns}-${notifyResult.unhealthy_campaigns}`}
+            message={
+              <>
+                Проверено кампаний:{" "}
+                <strong>{notifyResult.checked_campaigns}</strong> · С
+                проблемами: <strong>{notifyResult.unhealthy_campaigns}</strong>{" "}
+                · Каналы:{" "}
+                {notifyResult.delivered_channels.length > 0
+                  ? notifyResult.delivered_channels.join(", ")
+                  : "webhook/telegram не настроены (локальный отчёт)"}
+                {notifyResult.errors.length > 0 &&
+                  ` · Ошибки: ${notifyResult.errors.join("; ")}`}
+              </>
+            }
+            onDismiss={() => setNotifyResult(null)}
             style={{ marginTop: "0.75rem" }}
-            role="status"
-          >
-            Проверено кампаний:{" "}
-            <strong>{notifyResult.checked_campaigns}</strong> · С проблемами:{" "}
-            <strong>{notifyResult.unhealthy_campaigns}</strong> · Каналы:{" "}
-            {notifyResult.delivered_channels.length > 0
-              ? notifyResult.delivered_channels.join(", ")
-              : "webhook/telegram не настроены (локальный отчёт)"}
-            {notifyResult.errors.length > 0 &&
-              ` · Ошибки: ${notifyResult.errors.join("; ")}`}
-          </div>
+          />
         )}
       </section>
 

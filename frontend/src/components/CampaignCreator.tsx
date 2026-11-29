@@ -1,4 +1,5 @@
 import { CampaignTemplates } from "./creator/CampaignTemplates";
+import { FlashAlert } from "./FlashAlert";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type { CampaignCreateResponse, MetaResponse, OfferItem } from "../types";
@@ -38,6 +39,10 @@ export function CampaignCreator({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [createdResult, setCreatedResult] =
     useState<CampaignCreateResponse | null>(null);
+  const [metaErrorHidden, setMetaErrorHidden] = useState(false);
+  const [geoWarningDismissedKey, setGeoWarningDismissedKey] = useState<
+    string | null
+  >(null);
 
   const offerBoxRef = useRef<HTMLDivElement>(null);
   const resultCardRef = useRef<HTMLElement>(null);
@@ -49,6 +54,10 @@ export function CampaignCreator({
       behavior: "smooth",
     });
   }, [createdResult]);
+
+  useEffect(() => {
+    setMetaErrorHidden(false);
+  }, [metaError]);
 
   useEffect(() => {
     if (!meta) return;
@@ -144,6 +153,10 @@ export function CampaignCreator({
       (c) => c.trim().toUpperCase() === normalizedGeo,
     ),
   );
+  const geoMismatchKey =
+    selectedOffer && offerGeoMismatch
+      ? `${selectedOffer.id}:${normalizedGeo}:${selectedOffer.country.join(",")}`
+      : null;
 
   return (
     <div className="stack">
@@ -176,10 +189,12 @@ export function CampaignCreator({
           </div>
         </div>
 
-        {metaError && (
-          <div className="alert alert-danger" role="alert">
-            <span>{metaError}</span>
-          </div>
+        {metaError && !metaErrorHidden && (
+          <FlashAlert
+            variant="danger"
+            message={metaError}
+            onDismiss={() => setMetaErrorHidden(true)}
+          />
         )}
 
         <CampaignTemplates
@@ -341,15 +356,15 @@ export function CampaignCreator({
                 </ul>
               )}
             </div>
-            {offerGeoMismatch && selectedOffer && (
-              <div className="alert alert-warning" role="status">
-                <span>
-                  GEO оффера ({selectedOffer.country.join(", ")}) не совпадает с
-                  GEO кампании ({normalizedGeo}). Это не блокирует создание, но
-                  проверьте выбор.
-                </span>
-              </div>
-            )}
+            {offerGeoMismatch &&
+              selectedOffer &&
+              geoMismatchKey !== geoWarningDismissedKey && (
+                <FlashAlert
+                  variant="warning"
+                  message={`GEO оффера (${selectedOffer.country.join(", ")}) не совпадает с GEO кампании (${normalizedGeo}). Это не блокирует создание, но проверьте выбор.`}
+                  onDismiss={() => setGeoWarningDismissedKey(geoMismatchKey)}
+                />
+              )}
           </div>
 
           <div className="field">
@@ -407,9 +422,12 @@ export function CampaignCreator({
           </div>
 
           {submitError && (
-            <div className="alert alert-danger field-span-2" role="alert">
-              {submitError}
-            </div>
+            <FlashAlert
+              className="field-span-2"
+              variant="danger"
+              message={submitError}
+              onDismiss={() => setSubmitError(null)}
+            />
           )}
 
           <div className="form-actions field-span-2">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { useConfirmDialog } from "../../hooks/useConfirmDialog";
+import { FlashAlert } from "../FlashAlert";
 import type {
   BulkCampaignCleanupApplyResponse,
   BulkCampaignCleanupPreviewResponse,
@@ -139,13 +140,12 @@ export function BulkCleanupTab({
       </div>
 
       {cleanupError && (
-        <div
-          className="alert alert-danger"
+        <FlashAlert
+          variant="danger"
+          message={cleanupError}
+          onDismiss={() => setCleanupError(null)}
           style={{ marginTop: "0.875rem" }}
-          role="alert"
-        >
-          {cleanupError}
-        </div>
+        />
       )}
 
       {cleanupPreview && (
@@ -200,14 +200,12 @@ export function BulkCleanupTab({
       )}
 
       {cleanupResult && (
-        <div
-          className="alert alert-success"
+        <FlashAlert
+          variant="success"
+          message={`Удалено кампаний: ${cleanupResult.succeeded} из ${cleanupResult.total} (ошибок: ${cleanupResult.failed}).`}
+          onDismiss={() => setCleanupResult(null)}
           style={{ marginTop: "1rem" }}
-          role="status"
-        >
-          Удалено кампаний: {cleanupResult.succeeded} из {cleanupResult.total}{" "}
-          (ошибок: {cleanupResult.failed}).
-        </div>
+        />
       )}
     </section>
   );

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type LogsQueryFilters } from "../api/client";
+import { FlashAlert } from "./FlashAlert";
 import type {
   OfferDiffEntry,
   OperationLogItem,
@@ -283,9 +284,11 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
       </div>
 
       {error && (
-        <div className="alert alert-danger" role="alert">
-          {error}
-        </div>
+        <FlashAlert
+          variant="danger"
+          message={error}
+          onDismiss={() => setError(null)}
+        />
       )}
 
       {logs.length === 0 && !loading ? (

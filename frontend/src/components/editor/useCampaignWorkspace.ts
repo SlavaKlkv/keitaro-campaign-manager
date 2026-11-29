@@ -386,6 +386,7 @@ export function useCampaignWorkspace({
     streamsData,
     streamsLoading,
     streamsError,
+    setStreamsError,
     showAllOffers,
     setShowAllOffers,
     campaignBusy,
