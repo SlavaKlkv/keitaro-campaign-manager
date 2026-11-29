@@ -196,8 +196,101 @@ export interface OperationLogItem {
   resource_id: number | null;
   summary: string;
   status: string;
+  actor?: string | null;
   details?: Record<string, unknown> | null;
   created_at: string;
+}
+
+export interface CampaignTemplateItem {
+  id: number;
+  name: string;
+  kind: "campaign" | "split";
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface StreamReorderResponse {
+  campaign_id: number;
+  stream_ids: number[];
+  updated: boolean;
+}
+
+export interface StreamDriftItem {
+  stream_index: number;
+  stream_name: string;
+  status: "in_sync" | "drift" | "missing_in_target" | "extra_in_target";
+  details: string;
+  offer_diff: OfferDiffEntry[];
+}
+
+export interface CampaignDiffTargetResult {
+  campaign_id: number;
+  campaign_name: string;
+  in_sync: boolean;
+  differences: StreamDriftItem[];
+}
+
+export interface CampaignDiffResponse {
+  reference_campaign_id: number;
+  reference_campaign_name: string;
+  targets: CampaignDiffTargetResult[];
+}
+
+export interface CampaignDiffAlignItem {
+  campaign_id: number;
+  campaign_name: string;
+  updated_streams: number;
+  status: string;
+  error?: string | null;
+}
+
+export interface CampaignDiffAlignResponse {
+  reference_campaign_id: number;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: CampaignDiffAlignItem[];
+}
+
+export interface BulkStreamUpdateItem {
+  campaign_id: number;
+  campaign_name: string;
+  stream_id: number;
+  stream_name: string;
+  schema_name?: string | null;
+  old_redirect_url?: string | null;
+  new_redirect_url?: string | null;
+  old_countries: string[];
+  new_countries: string[];
+  status: string;
+  error?: string | null;
+}
+
+export interface BulkStreamUpdatePreviewResponse {
+  affected_streams: BulkStreamUpdateItem[];
+}
+
+export interface BulkStreamUpdateApplyResponse {
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BulkStreamUpdateItem[];
+}
+
+export interface KeitaroProfileInfo {
+  id: string;
+  name: string;
+  base_url: string;
+  demo_mode: boolean;
+  is_default: boolean;
+}
+
+export interface HealthNotifyResponse {
+  checked_campaigns: number;
+  unhealthy_campaigns: number;
+  delivered_channels: string[];
+  errors: string[];
+  report_text: string;
 }
 
 export interface BulkCampaignCreateItem {
@@ -407,4 +500,87 @@ export interface BulkCampaignCleanupApplyResponse {
   succeeded: number;
   failed: number;
   results: BulkCampaignCleanupItem[];
+}
+
+export interface StreamDriftItem {
+  stream_index: number;
+  stream_name: string;
+  status: "in_sync" | "drift" | "missing_in_target" | "extra_in_target";
+  details: string;
+  offer_diff: OfferDiffEntry[];
+}
+
+export interface CampaignDiffTargetResult {
+  campaign_id: number;
+  campaign_name: string;
+  in_sync: boolean;
+  differences: StreamDriftItem[];
+}
+
+export interface CampaignDiffResponse {
+  reference_campaign_id: number;
+  reference_campaign_name: string;
+  targets: CampaignDiffTargetResult[];
+}
+
+export interface CampaignDiffAlignItem {
+  campaign_id: number;
+  campaign_name: string;
+  updated_streams: number;
+  status: string;
+  error?: string | null;
+}
+
+export interface CampaignDiffAlignResponse {
+  reference_campaign_id: number;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: CampaignDiffAlignItem[];
+}
+
+export interface BulkStreamUpdateItem {
+  campaign_id: number;
+  campaign_name: string;
+  stream_id: number;
+  stream_name: string;
+  schema_name?: string | null;
+  old_redirect_url?: string | null;
+  new_redirect_url?: string | null;
+  old_countries: string[];
+  new_countries: string[];
+  status: string;
+  error?: string | null;
+}
+
+export interface BulkStreamUpdatePreviewResponse {
+  affected_streams: BulkStreamUpdateItem[];
+}
+
+export interface BulkStreamUpdateApplyResponse {
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BulkStreamUpdateItem[];
+}
+
+export interface KeitaroProfileInfo {
+  id: string;
+  name: string;
+  base_url: string;
+  demo_mode: boolean;
+  is_default: boolean;
+}
+
+export interface HealthNotifyResponse {
+  checked_campaigns: number;
+  unhealthy_campaigns: number;
+  delivered_channels: string[];
+  errors: string[];
+  issues_preview: Array<{
+    campaign_id: number;
+    campaign_name: string;
+    status: string;
+    issues: string[];
+  }>;
 }

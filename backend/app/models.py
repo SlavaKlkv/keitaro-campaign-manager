@@ -20,7 +20,25 @@ class OperationLog(Base):
     resource_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="success", index=True)
+    actor: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     details: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        nullable=False,
+        index=True,
+    )
+
+
+class CampaignTemplate(Base):
+    """Сохранённый шаблон настроек кампании или пресет сплита офферов."""
+
+    __tablename__ = "campaign_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -33,9 +51,18 @@ class StreamOfferSnapshot(Base):
     """Локальный снимок известных офферов потока для отслеживания внешних удалений в Keitaro."""
 
     __tablename__ = "stream_offer_snapshots"
-    __table_args__ = (UniqueConstraint("stream_id", "offer_id", name="uq_stream_offer_snapshots_stream_offer"),)
+    __table_args__ = (
+        UniqueConstraint("profile_id", "stream_id", "offer_id", name="uq_stream_offer_snapshots_profile_stream_offer"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="default",
+        server_default="default",
+        index=True,
+    )
     campaign_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     stream_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
     offer_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)

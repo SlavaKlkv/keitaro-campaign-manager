@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, type LogsQueryFilters } from "../api/client";
 import type {
   OfferDiffEntry,
   OperationLogItem,
@@ -11,11 +11,18 @@ interface OperationLogsProps {
   onRollbackToSnapshot?: (rollback: PendingRollback) => void;
 }
 
-function asOfferDiffList(details: Record<string, unknown> | null | undefined): OfferDiffEntry[] {
+const PAGE_SIZE = 25;
+
+function asOfferDiffList(
+  details: Record<string, unknown> | null | undefined
+): OfferDiffEntry[] {
   if (!details || !Array.isArray(details.diff)) return [];
   return details.diff.filter(
     (item): item is OfferDiffEntry =>
-      typeof item === "object" && item !== null && "offer_id" in item && "change" in item
+      typeof item === "object" &&
+      item !== null &&
+      "offer_id" in item &&
+      "change" in item
   );
 }
 
@@ -23,34 +30,100 @@ function asSnapshotOffers(raw: unknown): SnapshotOfferEntry[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(
     (item): item is SnapshotOfferEntry =>
-      typeof item === "object" && item !== null && "offer_id" in item && "share" in item
+      typeof item === "object" &&
+      item !== null &&
+      "offer_id" in item &&
+      "share" in item
   );
 }
 
-/** Просмотр журнала операций из PostgreSQL с diff «было → стало» и откатом к снимку. */
+/** Просмотр журнала операций из PostgreSQL с фильтрами, пагинацией, экспортом и откатом к снимку. */
 export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [logs, setLogs] = useState<OperationLogItem[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadLogs = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.listLogs(100);
-      setLogs(data);
-    } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : "Не удалось загрузить журнал"
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [search, setSearch] = useState("");
+  const [operation, setOperation] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [actorFilter, setActorFilter] = useState("");
+  const [resourceIdInput, setResourceIdInput] = useState("");
+  const [offset, setOffset] = useState(0);
+
+  const buildFilters = useCallback(
+    (currentOffset: number): LogsQueryFilters => {
+      const parsedId = Number(resourceIdInput.trim());
+      return {
+        limit: PAGE_SIZE,
+        offset: currentOffset,
+        search: search.trim() || undefined,
+        operation: operation.trim() || undefined,
+        status: statusFilter || undefined,
+        actor: actorFilter.trim() || undefined,
+        resourceId:
+          resourceIdInput.trim() && !Number.isNaN(parsedId) && parsedId > 0
+            ? parsedId
+            : undefined,
+      };
+    },
+    [search, operation, statusFilter, actorFilter, resourceIdInput]
+  );
+
+  const loadLogs = useCallback(
+    async (targetOffset = offset) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await api.listLogs(buildFilters(targetOffset));
+        setLogs(res.items);
+        setTotal(res.total);
+      } catch (err) {
+        setError(
+          err instanceof ApiError ? err.message : "Не удалось загрузить журнал"
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [buildFilters, offset]
+  );
 
   useEffect(() => {
-    void loadLogs();
-  }, [loadLogs]);
+    void loadLogs(offset);
+  }, [loadLogs, offset]);
+
+  const handleApplyFilters = () => {
+    setOffset(0);
+    void loadLogs(0);
+  };
+
+  const handleResetFilters = () => {
+    setSearch("");
+    setOperation("");
+    setStatusFilter("");
+    setActorFilter("");
+    setResourceIdInput("");
+    setOffset(0);
+  };
+
+  const handleExport = async (format: "csv" | "json") => {
+    setExporting(true);
+    setError(null);
+    try {
+      await api.exportLogs(format, buildFilters(0));
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Не удалось экспортировать журнал"
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const pageNumber = Math.floor(offset / PAGE_SIZE) + 1;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <section className="card">
@@ -59,18 +132,125 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           <p className="eyebrow">PostgreSQL · operation_logs</p>
           <h1>Журнал операций</h1>
           <p className="subtitle">
-            История создания кампаний и изменений потоков/офферов с diff «было →
-            стало» и откатом в черновик редактора.
+            История создания кампаний, правок потоков и массовых операций с
+            фильтрацией, экспортом и откатом в черновик редактора.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => void loadLogs()}
-          disabled={loading}
-        >
-          {loading ? "Загрузка…" : "Обновить"}
-        </button>
+        <div className="btn-row">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handleExport("csv")}
+            disabled={exporting}
+          >
+            Экспорт CSV
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handleExport("json")}
+            disabled={exporting}
+          >
+            Экспорт JSON
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void loadLogs(offset)}
+            disabled={loading}
+          >
+            {loading ? "Загрузка…" : "Обновить"}
+          </button>
+        </div>
+      </div>
+
+      <div
+        className="form-grid"
+        style={{
+          marginBottom: "1rem",
+          paddingBottom: "1rem",
+          borderBottom: "1px solid var(--border-subtle)",
+        }}
+      >
+        <div className="field">
+          <label htmlFor="log-search">Поиск (описание / операция)</label>
+          <input
+            id="log-search"
+            type="text"
+            placeholder="Например: Geo, 18001, PUSH…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleApplyFilters();
+            }}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="log-op">Тип операции</label>
+          <input
+            id="log-op"
+            type="text"
+            placeholder="stream.offers.update, campaign.create…"
+            value={operation}
+            onChange={(e) => setOperation(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="log-status">Статус</label>
+          <select
+            id="log-status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setOffset(0);
+            }}
+          >
+            <option value="">Все статусы</option>
+            <option value="success">success</option>
+            <option value="error">error</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="log-actor">Оператор (actor)</label>
+          <input
+            id="log-actor"
+            type="text"
+            placeholder="anonymous, admin…"
+            value={actorFilter}
+            onChange={(e) => setActorFilter(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="log-resource-id">ID ресурса</label>
+          <input
+            id="log-resource-id"
+            type="number"
+            min={1}
+            placeholder="ID кампании/потока"
+            value={resourceIdInput}
+            onChange={(e) => setResourceIdInput(e.target.value)}
+          />
+        </div>
+        <div className="field" style={{ justifyContent: "flex-end" }}>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleApplyFilters}
+              disabled={loading}
+            >
+              Применить
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleResetFilters}
+              disabled={loading}
+            >
+              Сбросить
+            </button>
+          </div>
+        </div>
       </div>
 
       {error && (
@@ -80,147 +260,193 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
       )}
 
       {logs.length === 0 && !loading ? (
-        <p className="empty-state">Записей пока нет.</p>
+        <p className="empty-state">Записей по текущим фильтрам нет.</p>
       ) : (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Время</th>
-                <th>Операция</th>
-                <th>Ресурс</th>
-                <th>Статус</th>
-                <th>Описание и diff «было → стало»</th>
-                <th>Откат</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((row) => {
-                const diffList = asOfferDiffList(row.details);
-                const campaignId =
-                  typeof row.details?.campaign_id === "number"
-                    ? row.details.campaign_id
-                    : null;
-                const streamId =
-                  typeof row.details?.stream_id === "number"
-                    ? row.details.stream_id
-                    : row.resource_type === "stream"
-                      ? row.resource_id
+        <>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Время</th>
+                  <th>Оператор</th>
+                  <th>Операция</th>
+                  <th>Ресурс</th>
+                  <th>Статус</th>
+                  <th>Описание и diff «было → стало»</th>
+                  <th>Откат</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.map((row) => {
+                  const diffList = asOfferDiffList(row.details);
+                  const campaignId =
+                    typeof row.details?.campaign_id === "number"
+                      ? row.details.campaign_id
                       : null;
-                const beforeOffers = asSnapshotOffers(row.details?.before);
-                const afterOffers = asSnapshotOffers(row.details?.after);
-                const canRollback =
-                  Boolean(onRollbackToSnapshot) &&
-                  campaignId !== null &&
-                  streamId !== null &&
-                  (beforeOffers.length > 0 || afterOffers.length > 0);
+                  const streamId =
+                    typeof row.details?.stream_id === "number"
+                      ? row.details.stream_id
+                      : row.resource_type === "stream"
+                        ? row.resource_id
+                        : null;
+                  const beforeOffers = asSnapshotOffers(row.details?.before);
+                  const afterOffers = asSnapshotOffers(row.details?.after);
+                  const canRollback =
+                    Boolean(onRollbackToSnapshot) &&
+                    campaignId !== null &&
+                    streamId !== null &&
+                    (beforeOffers.length > 0 || afterOffers.length > 0);
 
-                return (
-                  <tr key={row.id}>
-                    <td className="mono-id">#{row.id}</td>
-                    <td className="nowrap muted-cell">
-                      {new Date(row.created_at).toLocaleString("ru-RU")}
-                    </td>
-                    <td>
-                      <code>{row.operation}</code>
-                    </td>
-                    <td className="nowrap">
-                      {row.resource_type}
-                      {row.resource_id !== null ? ` #${row.resource_id}` : ""}
-                    </td>
-                    <td>
-                      <span
-                        className={`status-badge ${
-                          row.status === "success"
-                            ? "status-success"
-                            : "status-danger"
-                        }`}
-                      >
-                        {row.status}
-                      </span>
-                    </td>
-                    <td>
-                      <div>{row.summary}</div>
-                      {diffList.length > 0 && (
-                        <ul className="diff-list">
-                          {diffList.map((d) => (
-                            <li key={d.offer_id} className={`diff-item diff-${d.change}`}>
-                              <span className="mono-id">#{d.offer_id}</span>{" "}
-                              <span>{d.name}:</span>{" "}
-                              {d.change === "added" && (
-                                <span className="status-badge status-success">
-                                  + {d.after_share ?? 0}%
-                                </span>
-                              )}
-                              {d.change === "removed" && (
-                                <span className="status-badge status-danger">
-                                  − {d.before_share ?? 0}% → 0%
-                                </span>
-                              )}
-                              {d.change === "changed" && (
-                                <span>
-                                  {d.before_share ?? 0}% → <strong>{d.after_share ?? 0}%</strong>
-                                </span>
-                              )}
-                              {d.change === "unchanged" && (
-                                <span className="muted-cell">
-                                  {d.after_share ?? 0}% (без изм.)
-                                </span>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </td>
-                    <td className="nowrap">
-                      {canRollback && onRollbackToSnapshot ? (
-                        <div className="btn-row">
-                          {beforeOffers.length > 0 && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() =>
-                                onRollbackToSnapshot({
-                                  logId: row.id,
-                                  campaignId: campaignId!,
-                                  streamId: streamId!,
-                                  label: "было",
-                                  offers: beforeOffers,
-                                })
-                              }
-                            >
-                              Откатить к «было»
-                            </button>
-                          )}
-                          {afterOffers.length > 0 && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() =>
-                                onRollbackToSnapshot({
-                                  logId: row.id,
-                                  campaignId: campaignId!,
-                                  streamId: streamId!,
-                                  label: "стало",
-                                  offers: afterOffers,
-                                })
-                              }
-                            >
-                              Снимок «стало»
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="muted-cell">—</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                  return (
+                    <tr key={row.id}>
+                      <td className="mono-id">#{row.id}</td>
+                      <td className="nowrap muted-cell">
+                        {new Date(row.created_at).toLocaleString("ru-RU")}
+                      </td>
+                      <td className="nowrap">
+                        <span className="tag">
+                          {row.actor || "anonymous"}
+                        </span>
+                      </td>
+                      <td>
+                        <code>{row.operation}</code>
+                      </td>
+                      <td className="nowrap">
+                        {row.resource_type}
+                        {row.resource_id !== null
+                          ? ` #${row.resource_id}`
+                          : ""}
+                      </td>
+                      <td>
+                        <span
+                          className={`status-badge ${
+                            row.status === "success"
+                              ? "status-success"
+                              : "status-danger"
+                          }`}
+                        >
+                          {row.status}
+                        </span>
+                      </td>
+                      <td>
+                        <div>{row.summary}</div>
+                        {diffList.length > 0 && (
+                          <ul className="diff-list">
+                            {diffList.map((d) => (
+                              <li
+                                key={d.offer_id}
+                                className={`diff-item diff-${d.change}`}
+                              >
+                                <span className="mono-id">#{d.offer_id}</span>{" "}
+                                <span>{d.name}:</span>{" "}
+                                {d.change === "added" && (
+                                  <span className="status-badge status-success">
+                                    + {d.after_share ?? 0}%
+                                  </span>
+                                )}
+                                {d.change === "removed" && (
+                                  <span className="status-badge status-danger">
+                                    − {d.before_share ?? 0}% → 0%
+                                  </span>
+                                )}
+                                {d.change === "changed" && (
+                                  <span>
+                                    {d.before_share ?? 0}% →{" "}
+                                    <strong>{d.after_share ?? 0}%</strong>
+                                  </span>
+                                )}
+                                {d.change === "unchanged" && (
+                                  <span className="muted-cell">
+                                    {d.after_share ?? 0}% (без изм.)
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </td>
+                      <td className="nowrap">
+                        {canRollback && onRollbackToSnapshot ? (
+                          <div className="btn-row">
+                            {beforeOffers.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  onRollbackToSnapshot({
+                                    logId: row.id,
+                                    campaignId: campaignId!,
+                                    streamId: streamId!,
+                                    label: "было",
+                                    offers: beforeOffers,
+                                  })
+                                }
+                              >
+                                Откатить к «было»
+                              </button>
+                            )}
+                            {afterOffers.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  onRollbackToSnapshot({
+                                    logId: row.id,
+                                    campaignId: campaignId!,
+                                    streamId: streamId!,
+                                    label: "стало",
+                                    offers: afterOffers,
+                                  })
+                                }
+                              >
+                                Снимок «стало»
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="muted-cell">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div
+            className="btn-row"
+            style={{
+              marginTop: "1rem",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <span className="muted-cell">
+              Всего записей: <strong>{total}</strong> · Страница {pageNumber} из{" "}
+              {totalPages}
+            </span>
+            <div className="btn-row">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={offset === 0 || loading}
+                onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
+              >
+                ← Назад
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={offset + PAGE_SIZE >= total || loading}
+                onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
+              >
+                Вперёд →
+              </button>
+            </div>
+          </div>
+        </>
       )}
     </section>
   );

@@ -87,7 +87,7 @@ class CountingFakeKeitaro:
 
 
 def test_meta_ttl_cache_and_force_refresh(api_client: TestClient) -> None:
-    """GET /api/meta кэширует ответ по TTL и обновляется при ?refresh=true."""
+    """GET /api/v1/meta кэширует ответ по TTL и обновляется при ?refresh=true."""
     fake = CountingFakeKeitaro()
 
     async def _override() -> AsyncGenerator[CountingFakeKeitaro]:
@@ -95,17 +95,17 @@ def test_meta_ttl_cache_and_force_refresh(api_client: TestClient) -> None:
 
     app.dependency_overrides[get_keitaro_client] = _override
     try:
-        r1 = api_client.get("/api/meta")
+        r1 = api_client.get("/api/v1/meta")
         assert r1.status_code == 200
         assert r1.json()["cached"] is False
         assert fake.meta_calls == 1
 
-        r2 = api_client.get("/api/meta")
+        r2 = api_client.get("/api/v1/meta")
         assert r2.status_code == 200
         assert r2.json()["cached"] is True
         assert fake.meta_calls == 1
 
-        r3 = api_client.get("/api/meta?refresh=true")
+        r3 = api_client.get("/api/v1/meta?refresh=true")
         assert r3.status_code == 200
         assert r3.json()["cached"] is False
         assert fake.meta_calls == 2
@@ -118,7 +118,7 @@ def test_prefix_safe_redirect_and_configured_defaults(
     api_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """CAMPAIGN_NAME_PREFIX, SAFE_REDIRECT_URL и DEFAULT_*_ID применяются к /api/meta и созданию кампании."""
+    """CAMPAIGN_NAME_PREFIX, SAFE_REDIRECT_URL и DEFAULT_*_ID применяются к /api/v1/meta и созданию кампании."""
     custom_settings = Settings(
         keitaro_base_url="https://keitaro.example.com",
         keitaro_api_key=SecretStr("test-key"),
@@ -129,8 +129,8 @@ def test_prefix_safe_redirect_and_configured_defaults(
         default_traffic_source_id=32,
         _env_file=None,  # type: ignore[call-arg]
     )
-    monkeypatch.setattr("app.routers.meta.get_settings", lambda: custom_settings)
-    monkeypatch.setattr("app.routers.campaigns.get_settings", lambda: custom_settings)
+    monkeypatch.setattr("app.api.v1.meta.get_settings", lambda: custom_settings)
+    monkeypatch.setattr("app.api.v1.campaigns.get_settings", lambda: custom_settings)
 
     fake = CountingFakeKeitaro()
 
@@ -139,7 +139,7 @@ def test_prefix_safe_redirect_and_configured_defaults(
 
     app.dependency_overrides[get_keitaro_client] = _override
     try:
-        meta_resp = api_client.get("/api/meta")
+        meta_resp = api_client.get("/api/v1/meta")
         assert meta_resp.status_code == 200
         meta_json = meta_resp.json()
         assert meta_json["campaign_name_prefix"] == "test_ivanov_"
@@ -150,7 +150,7 @@ def test_prefix_safe_redirect_and_configured_defaults(
         }
 
         cmp_resp = api_client.post(
-            "/api/campaigns",
+            "/api/v1/campaigns",
             json={
                 "name": "ro_offer_1",
                 "country_code": "RO",
@@ -180,7 +180,7 @@ def test_external_offer_removal_detected_on_fetch(
 
     app.dependency_overrides[get_keitaro_client] = _override
     try:
-        first = api_client.get("/api/campaigns/55/streams")
+        first = api_client.get("/api/v1/campaigns/55/streams")
         assert first.status_code == 200
         assert len(first.json()["streams"][0]["offers"]) == 2
 
@@ -190,7 +190,7 @@ def test_external_offer_removal_detected_on_fetch(
         # Имитируем удаление оффера 18002 напрямую в интерфейсе Keitaro
         fake.stream_offers = [{"offer_id": 18001, "share": 100, "state": "active"}]
 
-        second = api_client.get("/api/campaigns/55/streams")
+        second = api_client.get("/api/v1/campaigns/55/streams")
         assert second.status_code == 200
         offers = second.json()["streams"][0]["offers"]
         assert len(offers) == 2
@@ -206,7 +206,7 @@ def test_external_offer_removal_detected_on_fetch(
 def test_update_stream_offers_records_before_after_diff_and_log_filters(
     api_client: TestClient,
 ) -> None:
-    """PUSH TO KT записывает diff «было → стало» в operation_logs, а GET /api/logs поддерживает фильтры."""
+    """PUSH TO KT записывает diff «было → стало» в operation_logs, а GET /api/v1/logs поддерживает фильтры."""
     fake = CountingFakeKeitaro()
 
     async def _override() -> AsyncGenerator[CountingFakeKeitaro]:
@@ -215,7 +215,7 @@ def test_update_stream_offers_records_before_after_diff_and_log_filters(
     app.dependency_overrides[get_keitaro_client] = _override
     try:
         resp = api_client.put(
-            "/api/campaigns/55/streams/502/offers",
+            "/api/v1/campaigns/55/streams/502/offers",
             json={
                 "offers": [
                     {"offer_id": 18001, "share": 70, "state": "active"},
@@ -225,7 +225,7 @@ def test_update_stream_offers_records_before_after_diff_and_log_filters(
         )
         assert resp.status_code == 200
 
-        logs_resp = api_client.get("/api/logs?operation=stream.offers.update&resource_id=502")
+        logs_resp = api_client.get("/api/v1/logs?operation=stream.offers.update&resource_id=502")
         assert logs_resp.status_code == 200
         logs = logs_resp.json()
         assert len(logs) == 1
@@ -257,25 +257,25 @@ def test_demo_mode_works_without_keitaro_api_key(
         _env_file=None,  # type: ignore[call-arg]
     )
     monkeypatch.setattr("app.deps.get_settings", lambda: demo_settings)
-    monkeypatch.setattr("app.routers.meta.get_settings", lambda: demo_settings)
-    monkeypatch.setattr("app.routers.health.get_settings", lambda: demo_settings)
-    monkeypatch.setattr("app.routers.campaigns.get_settings", lambda: demo_settings)
+    monkeypatch.setattr("app.api.v1.meta.get_settings", lambda: demo_settings)
+    monkeypatch.setattr("app.api.health.get_settings", lambda: demo_settings)
+    monkeypatch.setattr("app.api.v1.campaigns.get_settings", lambda: demo_settings)
 
     health = api_client.get("/health")
     assert health.status_code == 200
     assert health.json()["demo_mode"] is True
 
-    meta = api_client.get("/api/meta")
+    meta = api_client.get("/api/v1/meta")
     assert meta.status_code == 200
     assert meta.json()["demo_mode"] is True
     assert len(meta.json()["offers"]) >= 5
 
-    campaigns = api_client.get("/api/campaigns")
+    campaigns = api_client.get("/api/v1/campaigns")
     assert campaigns.status_code == 200
     assert len(campaigns.json()) >= 3
 
     created = api_client.post(
-        "/api/campaigns",
+        "/api/v1/campaigns",
         json={
             "name": "Demo Flow Test",
             "country_code": "DE",
@@ -287,9 +287,28 @@ def test_demo_mode_works_without_keitaro_api_key(
     )
     assert created.status_code == 201
     new_id = created.json()["id"]
-    streams = api_client.get(f"/api/campaigns/{new_id}/streams")
+    streams = api_client.get(f"/api/v1/campaigns/{new_id}/streams")
     assert streams.status_code == 200
     assert len(streams.json()["streams"]) == 2
 
     # Сбрасываем кэш settings на всякий случай
     get_settings.cache_clear()
+
+
+def test_meta_cache_isolates_multiple_profile_keys() -> None:
+    """Мульти-слотовый MetaCache хранит несколько ключей одновременно без вытеснения."""
+    meta_cache.invalidate()
+    try:
+        meta_cache.set("profile_a:live", {"id": 1}, ttl_seconds=60)
+        meta_cache.set("profile_b:demo", {"id": 2}, ttl_seconds=60)
+
+        cached_a = meta_cache.get("profile_a:live")
+        cached_b = meta_cache.get("profile_b:demo")
+        assert cached_a is not None and cached_a[0] == {"id": 1}
+        assert cached_b is not None and cached_b[0] == {"id": 2}
+
+        meta_cache.invalidate("profile_a:live")
+        assert meta_cache.get("profile_a:live") is None
+        assert meta_cache.get("profile_b:demo") is not None
+    finally:
+        meta_cache.invalidate()

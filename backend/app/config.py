@@ -2,8 +2,9 @@
 
 from functools import lru_cache
 import re
+from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,11 +15,16 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/keitaro_manager"
     keitaro_base_url: str = ""
     keitaro_api_key: SecretStr = SecretStr("")
-    keitaro_timeout_seconds: float = 20.0
+    keitaro_timeout_seconds: float = Field(default=20.0, gt=0.0)
+    keitaro_max_retries: int = Field(default=2, ge=0, le=5)
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
+    # Логирование
+    log_level: str = "INFO"
+    log_format: Literal["text", "json"] = "text"
+
     # Надёжность, кэширование и настраиваемые дефолты (Этап 6)
-    keitaro_cache_ttl_seconds: int = 60
+    keitaro_cache_ttl_seconds: int = Field(default=60, ge=0)
     campaign_name_prefix: str = ""
     safe_redirect_url: str = "https://google.com"
     default_domain_id: int | None = None
@@ -26,11 +32,42 @@ class Settings(BaseSettings):
     default_traffic_source_id: int | None = None
     demo_mode: bool = False
 
+    # Авторизация и аудит операторов
+    auth_username: str = ""
+    auth_password: SecretStr = SecretStr("")
+
+    # Мульти-трекеры и фоновый Health-мониторинг
+    keitaro_profiles_json: str = ""
+    health_monitor_interval_seconds: int = Field(default=0, ge=0)
+    alert_webhook_url: str = ""
+    alert_telegram_bot_token: SecretStr = SecretStr("")
+    alert_telegram_chat_id: str = ""
+
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @field_validator("log_level")
+    @classmethod
+    def normalize_log_level(cls, value: str) -> str:
+        """Нормализует уровень логирования и проверяет его корректность."""
+        cleaned = value.strip().upper() or "INFO"
+        if cleaned not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError(f"Неподдерживаемый уровень логирования LOG_LEVEL: {value}")
+        return cleaned
+
+    @field_validator("log_format", mode="before")
+    @classmethod
+    def normalize_log_format(cls, value: object) -> str:
+        """Нормализует формат логов (text/json)."""
+        if value is None:
+            return "text"
+        cleaned = str(value).strip().lower() or "text"
+        if cleaned not in {"text", "json"}:
+            raise ValueError(f"Неподдерживаемый формат логов LOG_FORMAT: {value}")
+        return cleaned
 
     @field_validator("keitaro_base_url")
     @classmethod

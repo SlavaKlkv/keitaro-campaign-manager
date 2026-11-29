@@ -35,21 +35,29 @@ https://github.com/user-attachments/assets/a9244528-ec0c-4ade-8c2e-40d32eadb935
 | Эндпоинт | Назначение |
 | --- | --- |
 | `GET /health` | Проверка состояния API и подключения к PostgreSQL |
-| `GET /api/meta` | Справочники Keitaro: домены, группы, источники трафика и офферы |
-| `GET /api/campaigns` | Список кампаний Keitaro |
-| `POST /api/campaigns` | Создание кампании с двумя потоками и запись в журнал |
-| `GET /api/campaigns/{id}/streams` | Загрузка потоков и офферов выбранной кампании |
-| `PUT /api/campaigns/{id}/streams/{stream_id}/offers` | Обновление состава и долей офферов потока в Keitaro |
-| `DELETE /api/campaigns/{id}` | Удаление кампании из Keitaro |
-| `GET /api/logs` | История операций из таблицы `operation_logs` |
+| `GET /api/v1/meta` | Справочники Keitaro: домены, группы, источники трафика и офферы |
+| `GET /api/v1/meta/profiles` | Список сконфигурированных профилей трекера Keitaro |
+| `GET /api/v1/campaigns` | Список кампаний Keitaro |
+| `POST /api/v1/campaigns` | Создание кампании с двумя потоками и запись в журнал |
+| `GET /api/v1/campaigns/{id}/streams` | Загрузка потоков и офферов выбранной кампании |
+| `PUT /api/v1/campaigns/{id}/streams/reorder` | Изменение порядка потоков (`position`) в кампании |
+| `PUT /api/v1/campaigns/{id}/streams/{stream_id}/offers` | Обновление состава и долей офферов потока в Keitaro |
+| `POST /api/v1/campaigns/diff` · `/diff/align` | Сравнение эталонной кампании с целевыми и выравнивание офферов |
+| `POST /api/v1/campaigns/bulk-stream-update/preview` · `/apply` | Массовое обновление Redirect URL и GEO-фильтров потоков |
+| `GET /api/v1/campaigns/export` | Экспорт конфигураций кампаний и потоков в JSON или CSV |
+| `POST /api/v1/campaigns/health/notify` | Аудит здоровья кампаний и отправка отчёта в Webhook / Telegram |
+| `GET /api/v1/templates` · `POST` · `DELETE` | Шаблоны кампаний и пресеты сплитов офферов в PostgreSQL |
+| `DELETE /api/v1/campaigns/{id}` | Удаление кампании из Keitaro |
+| `GET /api/v1/logs` · `GET /api/v1/logs/export` | Фильтры, пагинация и экспорт журнала операций (`operation_logs`) |
 
 ## Возможности
 
 | Раздел интерфейса | Как работает |
 | --- | --- |
 | **Создание** | Поля `Name`, `Geo` (ISO-2 код страны), автокомплит `Offer` по ID/названию, выбор домена, группы и источника трафика со значениями по умолчанию. Создаёт кампанию с ротацией «По позиции» (`type: "position"`) и моделью затрат `CPC`: **Flow 1** фильтрует выбранную страну (`accept`) и редиректит на `https://google.com`, **Flow 2** ведёт трафик на выбранный оффер со `100%` веса. Возвращает ссылку `VIEW IN KT` и кнопку `Настроить кампанию`. |
-| **Управление** | Поиск кампании по ID/имени/алиасу, `FETCH STREAMS FROM KT`, `VIEW IN KT`, переключатель `SHOW ALL OFFERS`. Все правки живут в локальном черновике (`draft`) с подсветкой изменений: `ADD` добавляет оффер, `REMOVE` переводит долю в `0%` со статусом `(removed)` и кнопкой `BRING BACK`. Ручной ввод `Share` сразу пересчитывает доли остальных незакреплённых активных офферов до `100%`, а кнопка `Pin` фиксирует выбранную долю при последующих `ADD`, `REMOVE`, `BRING BACK` и правках других офферов; остаток `100 - sum(fixed)` делится поровну с распределением `+1%` сверху вниз. Интерактивный пересчёт выполняется единым алгоритмом на frontend ([`frontend/src/utils/weights.ts`](frontend/src/utils/weights.ts)) для мгновенного отклика без сетевых задержек, а backend при `PUT /api/campaigns/{id}/streams/{stream_id}/offers` авторитетно валидирует итоговые инварианты (сумма активных долей `100%`, отсутствие дубликатов, существование офферов и схему `landings`). Во время `PUSH TO KT` редактирование потока блокируется, при ошибке API черновик сохраняется; `CANCEL` откатывает правки. |
-| **Журнал** | Просмотр истории создания кампаний и обновлений потоков из таблицы `operation_logs` в PostgreSQL. |
+| **Управление** | Поиск кампании по ID/имени/алиасу, `FETCH STREAMS FROM KT`, `VIEW IN KT`, переключатель `SHOW ALL OFFERS`, изменение порядка потоков (`↑` / `↓` для `position`), сохранение/применение пресетов сплитов, защита от потери черновика (`beforeunload` + подтверждение переключения) и горячие клавиши (`Cmd/Ctrl+S`, `Esc`). Все правки живут в локальном черновике (`draft`) с подсветкой изменений: `ADD` добавляет оффер, `REMOVE` переводит долю в `0%` со статусом `(removed)` и кнопкой `BRING BACK`. Ручной ввод `Share` сразу пересчитывает доли остальных незакреплённых активных офферов до `100%`, а кнопка `Pin` фиксирует выбранную долю при последующих `ADD`, `REMOVE`, `BRING BACK` и правках других офферов; остаток `100 - sum(fixed)` делится поровну с распределением `+1%` сверху вниз. Интерактивный пересчёт выполняется единым алгоритмом на frontend ([`frontend/src/utils/weights.ts`](frontend/src/utils/weights.ts)) для мгновенного отклика без сетевых задержек, а backend при `PUT /api/v1/campaigns/{id}/streams/{stream_id}/offers` авторитетно валидирует итоговые инварианты (сумма активных долей `100%`, отсутствие дубликатов, существование офферов и схему `landings`). Во время `PUSH TO KT` редактирование потока блокируется, при ошибке API черновик сохраняется; `CANCEL` откатывает правки. |
+| **Массовые** | `Bulk Create` (включая загрузку CSV), `Clone to GEOs`, `Bulk Offer Replace`, массовое включение/пауза, `Bulk Domain Swap`, `Offer Inspector`, `Bulk Cleanup`, сравнение и выравнивание кампаний (`Campaign Diff / Align`), массовое обновление Redirect URL / GEO-фильтров, экспорт конфигураций (JSON / CSV) и ручной запуск Health-отчёта. |
+| **Журнал** | Просмотр истории операций из таблицы `operation_logs` в PostgreSQL с фильтрами, пагинацией, отображением оператора (`X-Actor`), экспортом в CSV/JSON и откатом в черновик. |
 
 ## Быстрый старт (Docker Compose)
 
@@ -84,6 +92,11 @@ docker compose up --build -d
 | `BACKEND_PORT` | Внешний порт контейнера `backend` | `8000` |
 | `FRONTEND_PORT` | Внешний порт контейнера `frontend` | `5173` |
 | `VITE_API_BASE_URL` | Адрес backend API для локального Vite dev-сервера | `http://localhost:8000` |
+| `AUTH_USERNAME` / `AUTH_PASSWORD` | Опциональная HTTP Basic-авторизация для `/api/v1/*` | `""` |
+| `KEITARO_PROFILES_JSON` | JSON-массив дополнительных профилей трекера Keitaro (`id`, `name`, `base_url`, `api_key`, `demo_mode`) | `""` |
+| `HEALTH_MONITOR_INTERVAL_SECONDS` | Интервал фонового Health-мониторинга в секундах (`0` = выключен) | `0` |
+| `ALERT_WEBHOOK_URL` | Webhook URL для доставки алертов Health-мониторинга | `""` |
+| `ALERT_TELEGRAM_BOT_TOKEN` / `ALERT_TELEGRAM_CHAT_ID` | Токен и chat ID Telegram-бота для алертов Health-мониторинга | `""` |
 
 ## Локальная разработка и тесты
 
@@ -140,14 +153,17 @@ alembic upgrade head
 ```text
 keitaro-campaign-manager/
 ├── backend/
-│   ├── alembic/                 # Миграции Alembic (operation_logs)
+│   ├── alembic/                 # Миграции Alembic (operation_logs, stream_offer_snapshots, campaign_templates)
 │   ├── app/
-│   │   ├── routers/             # health, meta, campaigns, logs
+│   │   ├── api/                 # health.py и v1/ (meta, campaigns, streams, offers, bulk, templates, logs)
+│   │   ├── auth.py              # Контекст оператора (X-Actor) и опциональная HTTP Basic-авторизация
 │   │   ├── config.py            # Конфигурация и нормализация KEITARO_BASE_URL
 │   │   ├── database.py          # Подключение SQLAlchemy и запись логов
 │   │   ├── keitaro.py           # Асинхронный клиент Keitaro Admin API
-│   │   ├── main.py              # Приложение FastAPI и CORS
-│   │   ├── models.py            # ORM-модель OperationLog
+│   │   ├── main.py              # Приложение FastAPI, lifespan-мониторинг и CORS
+│   │   ├── models.py            # ORM-модели OperationLog, StreamOfferSnapshot, CampaignTemplate
+│   │   ├── monitor.py           # Фоновый и ручной Health-мониторинг (Webhook / Telegram)
+│   │   ├── profiles.py          # Профили трекеров Keitaro (X-Keitaro-Profile)
 │   │   └── schemas.py           # Pydantic-схемы API
 │   ├── tests/
 │   │   ├── unit/                # Unit-тесты конфига и клиента Keitaro

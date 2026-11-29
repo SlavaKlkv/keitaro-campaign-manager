@@ -104,8 +104,8 @@ def editor_client(
 def test_get_campaign_streams_enriches_offers_and_sorts_by_position(
     editor_client: TestClient,
 ) -> None:
-    """GET /api/campaigns/{id}/streams сортирует потоки и подставляет названия офферов."""
-    resp = editor_client.get("/api/campaigns/55/streams")
+    """GET /api/v1/campaigns/{id}/streams сортирует потоки и подставляет названия офферов."""
+    resp = editor_client.get("/api/v1/campaigns/55/streams")
     assert resp.status_code == 200
     data = resp.json()
     assert data["campaign"]["id"] == 55
@@ -121,9 +121,9 @@ def test_update_stream_offers_pushes_to_keitaro_and_logs(
     fake_editor_kt: FakeEditorKeitaroClient,
     db_session: Session,
 ) -> None:
-    """PUT /api/campaigns/{id}/streams/{stream_id}/offers обновляет поток и пишет лог."""
+    """PUT /api/v1/campaigns/{id}/streams/{stream_id}/offers обновляет поток и пишет лог."""
     resp = editor_client.put(
-        "/api/campaigns/55/streams/502/offers",
+        "/api/v1/campaigns/55/streams/502/offers",
         json={
             "offers": [
                 {"offer_id": 18001, "share": 38, "state": "active"},
@@ -151,13 +151,13 @@ def test_update_stream_offers_validates_sum_100_and_schema(
 ) -> None:
     """Сумма долей != 100% возвращает 422, а redirect-поток возвращает 409."""
     bad_sum = editor_client.put(
-        "/api/campaigns/55/streams/502/offers",
+        "/api/v1/campaigns/55/streams/502/offers",
         json={"offers": [{"offer_id": 18001, "share": 60, "state": "active"}]},
     )
     assert bad_sum.status_code == 422
 
     wrong_schema = editor_client.put(
-        "/api/campaigns/55/streams/501/offers",
+        "/api/v1/campaigns/55/streams/501/offers",
         json={"offers": [{"offer_id": 18001, "share": 100, "state": "active"}]},
     )
     assert wrong_schema.status_code == 409
@@ -176,7 +176,7 @@ def test_update_stream_offers_logs_error_when_keitaro_fails(
     app.dependency_overrides[get_keitaro_client] = _override
     try:
         resp = api_client.put(
-            "/api/campaigns/55/streams/502/offers",
+            "/api/v1/campaigns/55/streams/502/offers",
             json={"offers": [{"offer_id": 18001, "share": 100, "state": "active"}]},
         )
     finally:

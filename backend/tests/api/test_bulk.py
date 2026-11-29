@@ -139,7 +139,7 @@ def test_bulk_create_handles_valid_and_invalid_rows_independently(
     api_client: TestClient,
     db_session: Session,
 ) -> None:
-    """POST /api/campaigns/bulk создаёт валидные строки и фиксирует ошибки по невалидным."""
+    """POST /api/v1/campaigns/bulk создаёт валидные строки и фиксирует ошибки по невалидным."""
     fake = FakeBulkKeitaro()
 
     async def _override() -> AsyncGenerator[FakeBulkKeitaro]:
@@ -148,7 +148,7 @@ def test_bulk_create_handles_valid_and_invalid_rows_independently(
     app.dependency_overrides[get_keitaro_client] = _override
     try:
         resp = api_client.post(
-            "/api/campaigns/bulk",
+            "/api/v1/campaigns/bulk",
             json={
                 "domain_id": 10,
                 "group_id": 21,
@@ -179,7 +179,7 @@ def test_bulk_create_handles_valid_and_invalid_rows_independently(
 def test_clone_campaign_to_geos_replaces_country_filter_and_copies_offers(
     api_client: TestClient,
 ) -> None:
-    """POST /api/campaigns/{id}/clone-geos клонирует кампанию, заменяя GEO в Flow 1."""
+    """POST /api/v1/campaigns/{id}/clone-geos клонирует кампанию, заменяя GEO в Flow 1."""
     fake = FakeBulkKeitaro()
 
     async def _override() -> AsyncGenerator[FakeBulkKeitaro]:
@@ -188,7 +188,7 @@ def test_clone_campaign_to_geos_replaces_country_filter_and_copies_offers(
     app.dependency_overrides[get_keitaro_client] = _override
     try:
         resp = api_client.post(
-            "/api/campaigns/101/clone-geos",
+            "/api/v1/campaigns/101/clone-geos",
             json={"country_codes": ["de", "fr", "DE"]},
         )
         assert resp.status_code == 200
@@ -224,7 +224,7 @@ def test_bulk_offer_replace_preview_and_apply_for_replace_and_disable(
     try:
         # 1) Отключение 18001: поток 502 пересчитывается (18002 -> 100%), а поток 503 пропускается
         preview_disable = api_client.post(
-            "/api/campaigns/bulk-offer-replace/preview",
+            "/api/v1/campaigns/bulk-offer-replace/preview",
             json={"source_offer_id": 18001, "target_offer_id": None},
         )
         assert preview_disable.status_code == 200
@@ -239,7 +239,7 @@ def test_bulk_offer_replace_preview_and_apply_for_replace_and_disable(
 
         # 2) Замена 18001 -> 18003 затрагивает оба потока (502 и 503)
         apply_replace = api_client.post(
-            "/api/campaigns/bulk-offer-replace/apply",
+            "/api/v1/campaigns/bulk-offer-replace/apply",
             json={"source_offer_id": 18001, "target_offer_id": 18003},
         )
         assert apply_replace.status_code == 200

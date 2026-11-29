@@ -4,6 +4,7 @@ import type {
   CampaignHealthSummary,
   CampaignStreamsResponse,
   CampaignSummary,
+  CampaignTemplateItem,
   MetaResponse,
   OfferItem,
   PendingRollback,
@@ -21,6 +22,7 @@ interface CampaignEditorProps {
   initialCampaignId: number | null;
   pendingRollback?: PendingRollback | null;
   onClearPendingRollback?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 interface StreamState {
@@ -88,6 +90,7 @@ export function CampaignEditor({
   initialCampaignId,
   pendingRollback = null,
   onClearPendingRollback,
+  onDirtyChange,
 }: CampaignEditorProps) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
   const [campaignsHealth, setCampaignsHealth] = useState<
@@ -145,6 +148,24 @@ export function CampaignEditor({
   const [streamActionBusyId, setStreamActionBusyId] = useState<number | null>(
     null
   );
+  const [reorderBusy, setReorderBusy] = useState(false);
+
+  // Пресеты сплитов (kind="split")
+  const [splitPresets, setSplitPresets] = useState<CampaignTemplateItem[]>([]);
+  const [splitPresetBusy, setSplitPresetBusy] = useState(false);
+
+  const loadSplitPresets = useCallback(async () => {
+    try {
+      const items = await api.listTemplates("split");
+      setSplitPresets(items);
+    } catch {
+      /* Игнорируем ошибку загрузки пресетов, чтобы не блокировать редактор */
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSplitPresets();
+  }, [loadSplitPresets]);
 
   const loadCampaigns = useCallback(async () => {
     setCampaignsLoading(true);
@@ -338,6 +359,29 @@ export function CampaignEditor({
     [streamStates]
   );
 
+  const anyDirty = useMemo(
+    () =>
+      Object.values(streamStates).some((s) =>
+        isStreamDraftDirty(s.draft, s.baseline)
+      ),
+    [streamStates]
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(anyDirty);
+    return () => onDirtyChange?.(false);
+  }, [anyDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!anyDirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [anyDirty]);
+
   const updateStreamDraft = (
     streamId: number,
     updater: (
@@ -528,6 +572,181 @@ export function CampaignEditor({
     }
   };
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const isSave =
+        (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";
+      if (isSave) {
+        const dirtyStream = streamsData?.streams.find((stream) => {
+          const st = streamStates[stream.id];
+          if (!st || stream.schema !== "landings") return false;
+          const activeSum = st.draft
+            .filter((o) => !o.removed)
+            .reduce((acc, o) => acc + o.share, 0);
+          return (
+            isStreamDraftDirty(st.draft, st.baseline) &&
+            !st.pushing &&
+            !st.validationError &&
+            activeSum === 100
+          );
+        });
+        if (dirtyStream) {
+          event.preventDefault();
+          void handlePushToKt(dirtyStream.id);
+        }
+        return;
+      }
+
+      if (event.key === "Escape") {
+        const dirtyStreams =
+          streamsData?.streams.filter((stream) => {
+            const st = streamStates[stream.id];
+            return (
+              st && !st.pushing && isStreamDraftDirty(st.draft, st.baseline)
+            );
+          }) ?? [];
+        if (dirtyStreams.length > 0) {
+          event.preventDefault();
+          for (const stream of dirtyStreams) {
+            handleCancelDraft(stream.id);
+          }
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
+
+  const handleMoveStream = async (index: number, delta: -1 | 1) => {
+    if (!selectedCampaignId || !streamsData) return;
+    const targetIndex = index + delta;
+    if (targetIndex < 0 || targetIndex >= streamsData.streams.length) return;
+    const reordered = [...streamsData.streams];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIndex, 0, moved);
+    const streamIds = reordered.map((s) => s.id);
+
+    setReorderBusy(true);
+    setCampaignActionError(null);
+    setCampaignActionSuccess(null);
+    try {
+      await api.reorderStreams(selectedCampaignId, streamIds);
+      setStreamsData((prev) =>
+        prev
+          ? {
+              ...prev,
+              streams: reordered.map((s, idx) => ({
+                ...s,
+                position: idx + 1,
+              })),
+            }
+          : prev
+      );
+      setCampaignActionSuccess("Порядок потоков обновлён");
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось изменить порядок потоков"
+      );
+    } finally {
+      setReorderBusy(false);
+    }
+  };
+
+  const handleSaveSplitPreset = async (stream: StreamInfo) => {
+    const st = streamStates[stream.id];
+    if (!st) return;
+    const activeOffers = st.draft.filter((o) => !o.removed && o.share > 0);
+    if (activeOffers.length === 0) return;
+
+    const presetName = window.prompt(
+      "Название пресета сплита:",
+      `${stream.name} (${activeOffers.map((o) => `${o.share}%`).join("/")})`
+    );
+    if (!presetName || !presetName.trim()) return;
+
+    setSplitPresetBusy(true);
+    setCampaignActionError(null);
+    try {
+      const created = await api.createTemplate({
+        name: presetName.trim(),
+        kind: "split",
+        payload: {
+          offers: activeOffers.map((o) => ({
+            offer_id: o.offer_id,
+            name: o.name,
+            share: o.share,
+          })),
+        },
+      });
+      setSplitPresets((prev) => [created, ...prev]);
+      setCampaignActionSuccess(`Пресет сплита «${created.name}» сохранён`);
+    } catch (err) {
+      setCampaignActionError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось сохранить пресет сплита"
+      );
+    } finally {
+      setSplitPresetBusy(false);
+    }
+  };
+
+  const handleApplySplitPreset = (streamId: number, presetIdStr: string) => {
+    const preset = splitPresets.find((p) => String(p.id) === presetIdStr);
+    if (!preset) return;
+    const rawOffers = Array.isArray(preset.payload.offers)
+      ? preset.payload.offers
+      : [];
+    const presetOffers: DraftOffer[] = [];
+    for (const item of rawOffers) {
+      if (typeof item !== "object" || item === null) continue;
+      const obj = item as Record<string, unknown>;
+      const oid = Number(obj.offer_id);
+      const share = Number(obj.share);
+      if (!oid || Number.isNaN(oid) || Number.isNaN(share)) continue;
+      const catalogOffer = meta?.offers.find((o) => o.id === oid);
+      presetOffers.push({
+        offer_id: oid,
+        name:
+          catalogOffer?.name ??
+          (typeof obj.name === "string" ? obj.name : `Offer #${oid}`),
+        share,
+        pinned: true,
+        removed: false,
+        country: catalogOffer?.country ?? [],
+      });
+    }
+    if (presetOffers.length === 0) return;
+
+    setStreamStates((prev) => {
+      const st = prev[streamId];
+      if (!st || st.pushing) return prev;
+      const presetIds = new Set(presetOffers.map((o) => o.offer_id));
+      const keptRemoved: DraftOffer[] = st.baseline
+        .filter((b) => !presetIds.has(b.offer_id))
+        .map((b) => ({ ...b, share: 0, pinned: false, removed: true }));
+      const nextDraft = [...presetOffers, ...keptRemoved];
+      const activeSum = presetOffers.reduce((acc, o) => acc + o.share, 0);
+      return {
+        ...prev,
+        [streamId]: {
+          ...st,
+          draft: nextDraft,
+          validationError:
+            activeSum !== 100
+              ? `Сумма долей пресета равна ${activeSum}% (нужно 100%)`
+              : null,
+          pushError: null,
+          pushSuccess: null,
+          rollbackNotice: `Применён пресет «${preset.name}». Нажмите PUSH TO KT для сохранения.`,
+        },
+      };
+    });
+  };
+
   const activeHealth = streamsData?.health;
 
   const parseGeoList = (raw: string): string[] =>
@@ -674,8 +893,8 @@ export function CampaignEditor({
     setCampaignActionError(null);
     try {
       const res = isDisabled
-        ? await api.enableStream(selectedCampaignId, stream.id)
-        : await api.disableStream(selectedCampaignId, stream.id);
+        ? await api.enableStream(stream.id)
+        : await api.disableStream(stream.id);
       setStreamsData((prev) =>
         prev
           ? {
@@ -711,7 +930,7 @@ export function CampaignEditor({
     setStreamActionBusyId(stream.id);
     setCampaignActionError(null);
     try {
-      await api.updateStream(selectedCampaignId, stream.id, {
+      await api.updateStream(stream.id, {
         name: editStreamName.trim(),
         country_codes: parseGeoList(editStreamGeos),
         redirect_url:
@@ -743,7 +962,7 @@ export function CampaignEditor({
     setStreamActionBusyId(stream.id);
     setCampaignActionError(null);
     try {
-      await api.deleteStream(selectedCampaignId, stream.id);
+      await api.deleteStream(stream.id);
       setCampaignActionSuccess(`Поток #${stream.id} удалён`);
       void fetchStreamsFromKt(selectedCampaignId);
     } catch (err) {
@@ -823,6 +1042,14 @@ export function CampaignEditor({
               disabled={!selectedCampaignId || streamsLoading || anyPushing}
               onClick={() => {
                 if (!selectedCampaignId) return;
+                if (
+                  anyDirty &&
+                  !window.confirm(
+                    "Есть несохранённые изменения в черновике. Обновить потоки из Keitaro и сбросить черновик?"
+                  )
+                ) {
+                  return;
+                }
                 void fetchStreamsFromKt(selectedCampaignId);
               }}
             >
@@ -861,11 +1088,19 @@ export function CampaignEditor({
                 campaignsLoading || filteredCampaigns.length === 0 || anyPushing
               }
               value={selectedCampaignId ?? ""}
-              onChange={(e) =>
-                setSelectedCampaignId(
-                  e.target.value ? Number(e.target.value) : null
-                )
-              }
+              onChange={(e) => {
+                const nextId = e.target.value ? Number(e.target.value) : null;
+                if (
+                  anyDirty &&
+                  nextId !== selectedCampaignId &&
+                  !window.confirm(
+                    "Есть несохранённые изменения в черновике. Переключить кампанию и потерять черновик?"
+                  )
+                ) {
+                  return;
+                }
+                setSelectedCampaignId(nextId);
+              }}
             >
               {filteredCampaigns.length === 0 && (
                 <option value="">
@@ -1158,7 +1393,7 @@ export function CampaignEditor({
         </section>
       )}
 
-      {streamsData?.streams.map((stream) => {
+      {streamsData?.streams.map((stream, streamIdx) => {
         const st = streamStates[stream.id];
         const isLandings = stream.schema === "landings";
         const dirty = st ? isStreamDraftDirty(st.draft, st.baseline) : false;
@@ -1224,6 +1459,32 @@ export function CampaignEditor({
               </div>
 
               <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  title="Поднять поток выше (position)"
+                  disabled={
+                    reorderBusy ||
+                    streamIdx === 0 ||
+                    streamActionBusyId === stream.id
+                  }
+                  onClick={() => void handleMoveStream(streamIdx, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  title="Опустить поток ниже (position)"
+                  disabled={
+                    reorderBusy ||
+                    streamIdx === (streamsData?.streams.length ?? 1) - 1 ||
+                    streamActionBusyId === stream.id
+                  }
+                  onClick={() => void handleMoveStream(streamIdx, 1)}
+                >
+                  ↓
+                </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -1577,6 +1838,41 @@ export function CampaignEditor({
                   >
                     ADD
                   </button>
+                </div>
+
+                <div className="btn-row" style={{ flexWrap: "wrap" }}>
+                  <select
+                    aria-label="Применить пресет сплита"
+                    value=""
+                    disabled={st.pushing || splitPresets.length === 0}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleApplySplitPreset(stream.id, e.target.value);
+                      }
+                    }}
+                  >
+                    <option value="">
+                      {splitPresets.length === 0
+                        ? "Нет сохранённых пресетов сплита"
+                        : "Применить пресет сплита…"}
+                    </option>
+                    {splitPresets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={splitPresetBusy || st.pushing || activeSum !== 100}
+                    onClick={() => void handleSaveSplitPreset(stream)}
+                  >
+                    Сохранить сплит как пресет
+                  </button>
+                  <span className="muted-copy" style={{ fontSize: "0.78rem" }}>
+                    Хоткеи: Cmd/Ctrl+S — PUSH TO KT · Esc — CANCEL
+                  </span>
                 </div>
               </div>
             ) : null}

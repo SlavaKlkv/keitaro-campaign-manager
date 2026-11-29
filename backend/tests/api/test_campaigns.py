@@ -1,4 +1,4 @@
-"""API-тесты справочников (/api/meta), создания кампаний и журнала операций."""
+"""API-тесты справочников (/api/v1/meta), создания кампаний и журнала операций."""
 
 from collections.abc import AsyncGenerator, Iterator
 from typing import Any
@@ -17,8 +17,9 @@ from app.models import OperationLog
 class FakeKeitaroClient:
     """Поддельный клиент Keitaro для изолированных API-тестов."""
 
-    def __init__(self, *, fail_second_stream: bool = False) -> None:
+    def __init__(self, *, fail_second_stream: bool = False, fail_delete_campaign: bool = False) -> None:
         self.fail_second_stream = fail_second_stream
+        self.fail_delete_campaign = fail_delete_campaign
         self.created_campaigns: list[dict[str, Any]] = []
         self.created_streams: list[dict[str, Any]] = []
         self.disabled_campaigns: list[int] = []
@@ -80,6 +81,8 @@ class FakeKeitaroClient:
         return {"id": campaign_id, "state": "disabled"}
 
     async def delete_campaign(self, campaign_id: int) -> None:
+        if self.fail_delete_campaign:
+            raise KeitaroError("Delete campaign failed", status_code=500)
         self.deleted_campaigns.append(campaign_id)
 
 
@@ -102,8 +105,8 @@ def client_with_fake_kt(
 
 
 def test_get_meta_returns_catalogs_and_defaults(client_with_fake_kt: TestClient) -> None:
-    """Эндпоинт /api/meta возвращает домены, группы, источники, офферы и дефолты."""
-    resp = client_with_fake_kt.get("/api/meta")
+    """Эндпоинт /api/v1/meta возвращает домены, группы, источники, офферы и дефолты."""
+    resp = client_with_fake_kt.get("/api/v1/meta")
     assert resp.status_code == 200
     data = resp.json()
     assert len(data["domains"]) == 1
@@ -118,9 +121,9 @@ def test_create_campaign_creates_two_streams_and_logs_operation(
     fake_keitaro: FakeKeitaroClient,
     db_session: Session,
 ) -> None:
-    """POST /api/campaigns создаёт кампанию с ротацией по позиции, CPC, 2 потоками и пишет лог в БД."""
+    """POST /api/v1/campaigns создаёт кампанию с ротацией по позиции, CPC, 2 потоками и пишет лог в БД."""
     resp = client_with_fake_kt.post(
-        "/api/campaigns",
+        "/api/v1/campaigns",
         json={
             "name": "Test AU Campaign",
             "country_code": "au",
@@ -161,7 +164,7 @@ def test_create_campaign_creates_two_streams_and_logs_operation(
 def test_create_campaign_rejects_unknown_offer(client_with_fake_kt: TestClient) -> None:
     """Неизвестный offer_id возвращает 422."""
     resp = client_with_fake_kt.post(
-        "/api/campaigns",
+        "/api/v1/campaigns",
         json={
             "name": "Bad Offer",
             "country_code": "DE",
@@ -174,11 +177,11 @@ def test_create_campaign_rejects_unknown_offer(client_with_fake_kt: TestClient) 
     assert resp.status_code == 422
 
 
-def test_create_campaign_disables_campaign_on_stream_failure(
+def test_create_campaign_deletes_campaign_on_stream_failure(
     api_client: TestClient,
     db_session: Session,
 ) -> None:
-    """При ошибке создания второго потока кампания отключается и пишется error-лог."""
+    """При ошибке создания второго потока кампания удаляется и пишется error-лог."""
     broken = FakeKeitaroClient(fail_second_stream=True)
 
     async def _override() -> AsyncGenerator[FakeKeitaroClient]:
@@ -187,7 +190,7 @@ def test_create_campaign_disables_campaign_on_stream_failure(
     app.dependency_overrides[get_keitaro_client] = _override
     try:
         resp = api_client.post(
-            "/api/campaigns",
+            "/api/v1/campaigns",
             json={
                 "name": "Partial Fail",
                 "country_code": "RO",
@@ -201,6 +204,41 @@ def test_create_campaign_disables_campaign_on_stream_failure(
         app.dependency_overrides.pop(get_keitaro_client, None)
 
     assert resp.status_code == 502
+    assert broken.deleted_campaigns == [777]
+    assert broken.disabled_campaigns == []
+    logs = db_session.scalars(select(OperationLog)).all()
+    assert len(logs) == 1
+    assert logs[0].status == "error"
+
+
+def test_create_campaign_falls_back_to_disable_when_delete_fails(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    """Если при откате не удалось удалить кампанию, выполняется fallback-отключение."""
+    broken = FakeKeitaroClient(fail_second_stream=True, fail_delete_campaign=True)
+
+    async def _override() -> AsyncGenerator[FakeKeitaroClient]:
+        yield broken
+
+    app.dependency_overrides[get_keitaro_client] = _override
+    try:
+        resp = api_client.post(
+            "/api/v1/campaigns",
+            json={
+                "name": "Partial Fail Fallback",
+                "country_code": "RO",
+                "offer_id": 18001,
+                "domain_id": 10,
+                "group_id": 21,
+                "traffic_source_id": 31,
+            },
+        )
+    finally:
+        app.dependency_overrides.pop(get_keitaro_client, None)
+
+    assert resp.status_code == 502
+    assert broken.deleted_campaigns == []
     assert broken.disabled_campaigns == [777]
     logs = db_session.scalars(select(OperationLog)).all()
     assert len(logs) == 1

@@ -251,8 +251,57 @@ class OperationLogItem(BaseModel):
     resource_id: int | None
     summary: str
     status: str
+    actor: str | None = None
     details: dict[str, Any] | None = None
     created_at: datetime
+
+
+class CampaignTemplateCreateRequest(BaseModel):
+    """Запрос на сохранение шаблона кампании или пресета сплита офферов."""
+
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["campaign", "split"]
+    payload: dict[str, Any]
+
+    @field_validator("name")
+    @classmethod
+    def validate_template_name(cls, value: str) -> str:
+        """Обрезает пробелы и запрещает пустое название шаблона."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Название шаблона не должно быть пустым")
+        return cleaned
+
+
+class CampaignTemplateItem(BaseModel):
+    """Сохранённый шаблон настроек кампании или пресет сплита."""
+
+    id: int
+    name: str
+    kind: Literal["campaign", "split"]
+    payload: dict[str, Any]
+    created_at: datetime
+
+
+class StreamReorderRequest(BaseModel):
+    """Запрос на изменение порядка потоков (position) в кампании."""
+
+    stream_ids: list[int] = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_unique_ids(self) -> StreamReorderRequest:
+        """Проверяет отсутствие дубликатов stream_id."""
+        if len(self.stream_ids) != len(set(self.stream_ids)):
+            raise ValueError("Список потоков не должен содержать дубликаты ID")
+        return self
+
+
+class StreamReorderResponse(BaseModel):
+    """Результат обновления порядка потоков кампании."""
+
+    campaign_id: int
+    stream_ids: list[int]
+    updated: bool
 
 
 # --- Массовые операции (Этап 8) ---
@@ -500,6 +549,7 @@ class StreamStateUpdateResponse(BaseModel):
 class StreamCreateRequest(BaseModel):
     """Запрос на создание нового потока в кампании."""
 
+    campaign_id: int = Field(gt=0)
     name: str = Field(min_length=1, max_length=120)
     stream_type: Literal["geo_redirect", "offers"]
     country_codes: list[str] = Field(default_factory=list)
@@ -732,3 +782,162 @@ class BulkCampaignCleanupApplyResponse(BaseModel):
     succeeded: int
     failed: int
     results: list[BulkCampaignCleanupItem]
+
+
+class CampaignDiffRequest(BaseModel):
+    """Запрос сравнения эталонной кампании с целевыми кампаниями (Drift Check)."""
+
+    reference_campaign_id: int = Field(gt=0)
+    target_campaign_ids: list[int] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def validate_targets(self) -> CampaignDiffRequest:
+        """Удаляет эталон из целевых ID, если он туда попал, и проверяет непустой список."""
+        cleaned = [cid for cid in dict.fromkeys(self.target_campaign_ids) if cid != self.reference_campaign_id]
+        if not cleaned:
+            raise ValueError("Выберите хотя бы одну целевую кампанию, отличную от эталонной")
+        self.target_campaign_ids = cleaned
+        return self
+
+
+class StreamDriftItem(BaseModel):
+    """Описание расхождения по одному потоку между эталонной и целевой кампаниями."""
+
+    stream_index: int
+    stream_name: str
+    status: Literal["in_sync", "drift", "missing_in_target", "extra_in_target"]
+    details: str
+    offer_diff: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CampaignDiffTargetResult(BaseModel):
+    """Результат сравнения одной целевой кампании с эталоном."""
+
+    campaign_id: int
+    campaign_name: str
+    in_sync: bool
+    differences: list[StreamDriftItem]
+
+
+class CampaignDiffResponse(BaseModel):
+    """Итоговый отчёт Campaign Diff / Drift Check."""
+
+    reference_campaign_id: int
+    reference_campaign_name: str
+    targets: list[CampaignDiffTargetResult]
+
+
+class CampaignDiffAlignItem(BaseModel):
+    """Результат выравнивания одной целевой кампании по эталону."""
+
+    campaign_id: int
+    campaign_name: str
+    updated_streams: int
+    status: str
+    error: str | None = None
+
+
+class CampaignDiffAlignResponse(BaseModel):
+    """Итог выравнивания целевых кампаний по эталону."""
+
+    reference_campaign_id: int
+    total: int
+    succeeded: int
+    failed: int
+    results: list[CampaignDiffAlignItem]
+
+
+class BulkStreamUpdateRequest(BaseModel):
+    """Запрос массового обновления URL редиректа и/или GEO-фильтров потоков."""
+
+    campaign_ids: list[int] = Field(min_length=1, max_length=100)
+    redirect_url: str | None = None
+    add_countries: list[str] = Field(default_factory=list)
+    remove_countries: list[str] = Field(default_factory=list)
+
+    @field_validator("redirect_url")
+    @classmethod
+    def clean_redirect_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned or None
+
+    @field_validator("add_countries", "remove_countries")
+    @classmethod
+    def normalize_countries(cls, value: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for item in value:
+            code = item.strip().upper()
+            if code:
+                if len(code) != 2 or not code.isalpha():
+                    raise ValueError(f"Некорректный GEO-код '{item}': ожидаются 2 латинские буквы")
+                if code not in normalized:
+                    normalized.append(code)
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_has_changes(self) -> BulkStreamUpdateRequest:
+        if not self.redirect_url and not self.add_countries and not self.remove_countries:
+            raise ValueError("Укажите новый URL редиректа и/или страны для добавления/удаления")
+        return self
+
+
+class BulkStreamUpdateItem(BaseModel):
+    """Строка предпросмотра или применения массового обновления потока."""
+
+    campaign_id: int
+    campaign_name: str
+    stream_id: int
+    stream_name: str
+    schema_name: str | None = None
+    old_redirect_url: str | None = None
+    new_redirect_url: str | None = None
+    old_countries: list[str] = Field(default_factory=list)
+    new_countries: list[str] = Field(default_factory=list)
+    status: str = "pending"
+    error: str | None = None
+
+
+class BulkStreamUpdatePreviewResponse(BaseModel):
+    """Предпросмотр массового обновления фильтров GEO и URL редиректа."""
+
+    affected_streams: list[BulkStreamUpdateItem]
+
+
+class BulkStreamUpdateApplyResponse(BaseModel):
+    """Итог применения массового обновления фильтров GEO и URL редиректа."""
+
+    total: int
+    succeeded: int
+    failed: int
+    results: list[BulkStreamUpdateItem]
+
+
+class KeitaroProfileInfo(BaseModel):
+    """Описание настроенного профиля трекера Keitaro (без секретных ключей)."""
+
+    id: str
+    name: str
+    base_url: str
+    demo_mode: bool = False
+    is_default: bool = False
+
+
+class HealthNotifyCampaignPreview(BaseModel):
+    """Сводка проблем одной кампании в отчёте мониторинга."""
+
+    campaign_id: int
+    campaign_name: str
+    status: str
+    issues: list[str]
+
+
+class HealthNotifyResponse(BaseModel):
+    """Результат проверки здоровья кампаний и отправки уведомлений."""
+
+    checked_campaigns: int
+    unhealthy_campaigns: int
+    delivered_channels: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+    issues_preview: list[HealthNotifyCampaignPreview] = Field(default_factory=list)

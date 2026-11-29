@@ -10,9 +10,10 @@ from app.config import get_settings
 from app.deps import get_keitaro_client
 from app.keitaro import KeitaroClient, KeitaroError
 from app.keitaro_helpers import extract_rows, pick_default_id
-from app.schemas import DomainItem, GroupItem, MetaResponse, OfferDetailResponse, OfferItem, TrafficSourceItem
+from app.profiles import current_profile_id, list_configured_profiles, resolve_profile
+from app.schemas import DomainItem, GroupItem, KeitaroProfileInfo, MetaResponse, OfferItem, TrafficSourceItem
 
-router = APIRouter(prefix="/api", tags=["meta"])
+router = APIRouter(prefix="", tags=["meta"])
 
 
 def _resolve_default_id(
@@ -34,8 +35,10 @@ async def get_meta(
 ) -> MetaResponse:
     """Параллельно загружает справочники из Keitaro с кэшированием по KEITARO_CACHE_TTL_SECONDS."""
     settings = get_settings()
-    base_url = getattr(client, "base_url", None) or settings.keitaro_base_url
-    cache_key = f"{'demo' if settings.demo_mode else 'live'}:{base_url}:{type(client).__name__}"
+    profile = resolve_profile(settings)
+    base_url = getattr(client, "base_url", None) or profile.base_url or settings.keitaro_base_url
+    active_profile = current_profile_id.get() or "default"
+    cache_key = f"{active_profile}:{'demo' if profile.demo_mode else 'live'}:{base_url}:{type(client).__name__}"
 
     if not refresh and settings.keitaro_cache_ttl_seconds > 0:
         cached = meta_cache.get(cache_key)
@@ -113,7 +116,7 @@ async def get_meta(
             "traffic_source_id": _resolve_default_id(source_rows, settings.default_traffic_source_id, ("FORTESTS",)),
         },
         campaign_name_prefix=settings.campaign_name_prefix,
-        demo_mode=settings.demo_mode,
+        demo_mode=profile.demo_mode,
         cached=False,
         cached_at=None,
     )
@@ -123,56 +126,17 @@ async def get_meta(
     return result
 
 
-def _parse_optional_int(value: Any) -> int | None:
-    """Безопасно преобразует значение в int или возвращает None."""
-    if value is None or str(value).strip() == "":
-        return None
-    try:
-        return int(value)
-    except TypeError, ValueError:
-        return None
-
-
-def _parse_optional_float(value: Any) -> float | None:
-    """Безопасно преобразует значение в float или возвращает None."""
-    if value is None or str(value).strip() == "":
-        return None
-    try:
-        return float(value)
-    except TypeError, ValueError:
-        return None
-
-
-@router.get("/offers/{offer_id}", response_model=OfferDetailResponse)
-async def get_offer_detail(
-    offer_id: int,
-    client: KeitaroClient = Depends(get_keitaro_client),
-) -> OfferDetailResponse:
-    """Возвращает детальную информацию об оффере по ID из Keitaro."""
-    try:
-        raw = await client.get_offer(offer_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
-    if not isinstance(raw, dict) or raw.get("id") is None:
-        raise HTTPException(status_code=404, detail=f"Оффер #{offer_id} не найден")
-
-    raw_countries = raw.get("country")
-    countries = [str(c) for c in raw_countries] if isinstance(raw_countries, list) else []
-
-    return OfferDetailResponse(
-        id=int(raw["id"]),
-        name=str(raw.get("name", f"Offer #{raw['id']}")),
-        group_id=_parse_optional_int(raw.get("group_id")),
-        group=str(raw["group"]) if raw.get("group") is not None else None,
-        state=str(raw["state"]) if raw.get("state") is not None else None,
-        country=countries,
-        offer_type=str(raw["offer_type"]) if raw.get("offer_type") is not None else None,
-        action_type=str(raw["action_type"]) if raw.get("action_type") is not None else None,
-        action_payload=str(raw["action_payload"]) if raw.get("action_payload") is not None else None,
-        affiliate_network_id=_parse_optional_int(raw.get("affiliate_network_id")),
-        payout_value=_parse_optional_float(raw.get("payout_value")),
-        payout_currency=str(raw["payout_currency"]) if raw.get("payout_currency") is not None else None,
-        payout_type=str(raw["payout_type"]) if raw.get("payout_type") is not None else None,
-        notes=str(raw["notes"]) if raw.get("notes") is not None else None,
-    )
+@router.get("/meta/profiles", response_model=list[KeitaroProfileInfo])
+def get_keitaro_profiles() -> list[KeitaroProfileInfo]:
+    """Возвращает список доступных профилей трекера Keitaro без секретных ключей."""
+    settings = get_settings()
+    return [
+        KeitaroProfileInfo(
+            id=profile.id,
+            name=profile.name,
+            base_url=profile.base_url,
+            demo_mode=profile.demo_mode,
+            is_default=profile.is_default,
+        )
+        for profile in list_configured_profiles(settings)
+    ]

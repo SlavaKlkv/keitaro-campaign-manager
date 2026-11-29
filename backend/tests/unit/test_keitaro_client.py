@@ -136,3 +136,38 @@ async def test_client_handles_invalid_json_and_empty_204() -> None:
     empty_transport = httpx.MockTransport(lambda _: httpx.Response(204))
     async with KeitaroClient(_make_settings(), transport=empty_transport) as client:
         assert await client.delete_campaign(1) is None
+
+
+async def test_client_retries_idempotent_get_on_429_with_retry_after() -> None:
+    """GET-запросы автоматически повторяются при 429/502/503/504 с учётом Retry-After."""
+    attempts = 0
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"Retry-After": "0.01"}, json={"message": "Rate limited"})
+        return httpx.Response(200, json=[{"id": 1, "name": "Offer 1"}])
+
+    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(handler), max_retries=2) as client:
+        result = await client.list_offers()
+
+    assert attempts == 2
+    assert result == [{"id": 1, "name": "Offer 1"}]
+
+
+async def test_client_does_not_retry_non_idempotent_post_on_503() -> None:
+    """POST/PUT/DELETE не ретраятся при 503, чтобы не дублировать мутации в трекере."""
+    attempts = 0
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(503, json={"message": "Service unavailable"})
+
+    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(handler), max_retries=2) as client:
+        with pytest.raises(KeitaroError) as exc_info:
+            await client.create_campaign({"name": "Camp"})
+
+    assert attempts == 1
+    assert exc_info.value.upstream_status == 503

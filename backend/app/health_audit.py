@@ -9,17 +9,32 @@ def audit_campaign_streams(
     streams_raw: list[dict[str, Any]],
     offer_catalog: dict[int, dict[str, Any]],
 ) -> CampaignHealthSummary:
-    """Проверяет потоки кампании на типовые ошибки: пустой поток, архивный оффер, дубли, сумма != 100%."""
+    """Проверяет потоки кампании: пустой поток, архивный оффер, дубли, сумма != 100%, пустой redirect."""
     issues: list[HealthIssue] = []
 
     for stream in streams_raw:
         if stream.get("id") is None or stream.get("state") == "disabled":
             continue
-        if stream.get("schema") != "landings":
-            continue
 
         stream_id = int(stream["id"])
         stream_name = str(stream.get("name") or f"Stream #{stream_id}")
+        schema = stream.get("schema")
+
+        if schema == "redirect":
+            if not str(stream.get("action_payload") or "").strip():
+                issues.append(
+                    HealthIssue(
+                        code="redirect_missing_url",
+                        severity="error",
+                        stream_id=stream_id,
+                        message=f"Поток «{stream_name}» (#{stream_id}): для redirect-потока не указан URL.",
+                    )
+                )
+            continue
+
+        if schema != "landings":
+            continue
+
         raw_offers_val = stream.get("offers")
         raw_offers: list[Any] = raw_offers_val if isinstance(raw_offers_val, list) else []
 
@@ -38,7 +53,17 @@ def audit_campaign_streams(
             seen_ids.add(oid)
 
             if state == "active":
-                active_shares.append(int(item.get("share") or 0))
+                share = int(item.get("share") or 0)
+                active_shares.append(share)
+                if share == 0:
+                    issues.append(
+                        HealthIssue(
+                            code="zero_share_active_offer",
+                            severity="warning",
+                            stream_id=stream_id,
+                            message=(f"Поток «{stream_name}» (#{stream_id}): активный оффер #{oid} имеет долю 0%."),
+                        )
+                    )
 
             catalog_entry = offer_catalog.get(oid)
             if catalog_entry is None or catalog_entry.get("state") in ("archived", "deleted", "disabled"):

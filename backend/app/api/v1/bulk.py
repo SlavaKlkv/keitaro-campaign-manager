@@ -2,22 +2,25 @@
 
 import asyncio
 from copy import deepcopy
+import csv
+import io
+import json
 import secrets
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
+from app.api.v1.campaigns import (
+    apply_campaign_name_prefix,
+    compute_offer_diff,
+    upsert_stream_snapshots,
+)
 from app.config import get_settings
 from app.database import get_db, log_operation
 from app.deps import get_keitaro_client
 from app.keitaro import KeitaroClient, KeitaroError
 from app.keitaro_helpers import build_keitaro_campaign_url, build_tracking_url, extract_rows
-from app.routers.campaigns import (
-    apply_campaign_name_prefix,
-    compute_offer_diff,
-    upsert_stream_snapshots,
-)
 from app.schemas import (
     BulkCampaignCleanupApplyResponse,
     BulkCampaignCleanupItem,
@@ -39,15 +42,22 @@ from app.schemas import (
     BulkOfferReplaceRequest,
     BulkReplaceStreamPreview,
     BulkReplaceStreamSkipped,
+    BulkStreamUpdateApplyResponse,
+    BulkStreamUpdateItem,
+    BulkStreamUpdatePreviewResponse,
+    BulkStreamUpdateRequest,
+    CampaignDiffAlignItem,
+    CampaignDiffAlignResponse,
+    CampaignDiffRequest,
+    CampaignDiffResponse,
+    CampaignDiffTargetResult,
     CloneGeoResultItem,
     CloneGeosRequest,
     CloneGeosResponse,
-    OfferItem,
-    OfferUsageResponse,
-    OfferUsageStreamItem,
+    StreamDriftItem,
 )
 
-router = APIRouter(prefix="/api/campaigns", tags=["bulk"])
+router = APIRouter(prefix="/campaigns", tags=["bulk"])
 
 
 def _redistribute_shares_to_100(offers: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -304,14 +314,15 @@ async def bulk_create_campaigns(
     )
 
 
-@router.post("/{campaign_id}/clone-geos", response_model=CloneGeosResponse)
+@router.post("/{id}/clone-geos", response_model=CloneGeosResponse)
 async def clone_campaign_to_geos(
-    campaign_id: int,
+    id: int,  # noqa: A002
     payload: CloneGeosRequest,
     db: Session = Depends(get_db),
     client: KeitaroClient = Depends(get_keitaro_client),
 ) -> CloneGeosResponse:
     """Клонирует настройки и потоки кампании на пачку GEO с заменой фильтра страны в Flow 1."""
+    campaign_id = id
     settings = get_settings()
     try:
         source_campaign, source_streams_raw, domains_raw = await asyncio.gather(
@@ -840,95 +851,6 @@ async def apply_bulk_domain_swap(
     )
 
 
-@router.get("/offers/{offer_id}/usage", response_model=OfferUsageResponse)
-async def get_offer_usage(
-    offer_id: int,
-    client: KeitaroClient = Depends(get_keitaro_client),
-) -> OfferUsageResponse:
-    """Возвращает список всех кампаний и потоков, где используется указанный оффер."""
-    try:
-        campaigns_raw, offers_raw = await asyncio.gather(
-            client.list_campaigns(limit=500, offset=0),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
-    offer_row = next((r for r in extract_rows(offers_raw) if int(r.get("id", -1)) == offer_id), None)
-    if offer_row is None:
-        try:
-            single_offer = await client.get_offer(offer_id)
-            if isinstance(single_offer, dict) and single_offer.get("id") is not None:
-                offer_row = single_offer
-        except KeitaroError as exc:
-            if exc.upstream_status == 404:
-                raise HTTPException(status_code=404, detail=f"Оффер #{offer_id} не найден") from exc
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-
-    if offer_row is None:
-        raise HTTPException(status_code=404, detail=f"Оффер #{offer_id} не найден")
-
-    raw_country = offer_row.get("country")
-    offer_item = OfferItem(
-        id=int(offer_row["id"]),
-        name=str(offer_row.get("name") or f"Offer #{offer_id}"),
-        group_id=int(offer_row["group_id"]) if offer_row.get("group_id") is not None else None,
-        group=offer_row.get("group"),
-        state=offer_row.get("state"),
-        country=[str(c) for c in raw_country] if isinstance(raw_country, list) else [],
-    )
-
-    campaigns = [r for r in extract_rows(campaigns_raw) if r.get("id") is not None and r.get("state") != "deleted"]
-    semaphore = asyncio.Semaphore(10)
-
-    async def _fetch_streams(cid: int) -> tuple[int, list[dict[str, Any]]]:
-        async with semaphore:
-            try:
-                rows = await client.list_campaign_streams(cid)
-                return cid, extract_rows(rows)
-            except KeitaroError:
-                return cid, []
-
-    fetched = await asyncio.gather(*(_fetch_streams(int(c["id"])) for c in campaigns))
-    streams_by_cid = dict(fetched)
-
-    usages: list[OfferUsageStreamItem] = []
-    seen_campaigns: set[int] = set()
-    for cmp_row in campaigns:
-        cid = int(cmp_row["id"])
-        cname = str(cmp_row.get("name") or f"Campaign #{cid}")
-        cstate = cmp_row.get("state")
-        for stream in streams_by_cid.get(cid, []):
-            if stream.get("id") is None:
-                continue
-            raw_offers_val = stream.get("offers")
-            raw_offers: list[Any] = raw_offers_val if isinstance(raw_offers_val, list) else []
-            for item in raw_offers:
-                if not isinstance(item, dict) or item.get("offer_id") is None:
-                    continue
-                if int(item["offer_id"]) == offer_id:
-                    seen_campaigns.add(cid)
-                    usages.append(
-                        OfferUsageStreamItem(
-                            campaign_id=cid,
-                            campaign_name=cname,
-                            campaign_state=cstate,
-                            stream_id=int(stream["id"]),
-                            stream_name=str(stream.get("name") or f"Stream #{stream['id']}"),
-                            stream_state=stream.get("state"),
-                            share=int(item.get("share") or 0),
-                            offer_state=str(item.get("state") or "active"),
-                        )
-                    )
-
-    return OfferUsageResponse(
-        offer=offer_item,
-        total_campaigns=len(seen_campaigns),
-        total_streams=len(usages),
-        usages=usages,
-    )
-
-
 async def _collect_cleanup_plan(
     payload: BulkCampaignCleanupRequest,
     client: KeitaroClient,
@@ -1006,4 +928,523 @@ async def apply_bulk_campaign_cleanup(
         succeeded=succeeded,
         failed=failed,
         results=results,
+    )
+
+
+def _normalize_stream_offers(
+    stream: dict[str, Any],
+    offer_catalog: dict[int, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    raw = stream.get("offers")
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict) or item.get("offer_id") is None:
+            continue
+        oid = int(item["offer_id"])
+        result.append(
+            {
+                "offer_id": oid,
+                "name": str(offer_catalog.get(oid, {}).get("name") or item.get("name") or f"Offer #{oid}"),
+                "share": int(item.get("share") or 0),
+                "state": str(item.get("state") or "active"),
+            }
+        )
+    return result
+
+
+def _extract_country_codes(stream: dict[str, Any]) -> list[str]:
+    raw_filters = stream.get("filters")
+    if not isinstance(raw_filters, list):
+        return []
+    for flt in raw_filters:
+        if isinstance(flt, dict) and flt.get("name") == "country":
+            payload = flt.get("payload")
+            if isinstance(payload, list):
+                return [str(c).strip().upper() for c in payload if str(c).strip()]
+    return []
+
+
+@router.post("/diff", response_model=CampaignDiffResponse)
+async def diff_campaigns(
+    payload: CampaignDiffRequest,
+    client: KeitaroClient = Depends(get_keitaro_client),
+) -> CampaignDiffResponse:
+    """Сравнивает эталонную кампанию с целевыми и выявляет расхождения по потокам, офферам и фильтрам."""
+    try:
+        ref_cmp, ref_streams_raw, offers_raw = await asyncio.gather(
+            client.get_campaign(payload.reference_campaign_id),
+            client.list_campaign_streams(payload.reference_campaign_id),
+            client.list_offers(),
+        )
+    except KeitaroError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    if not isinstance(ref_cmp, dict) or ref_cmp.get("id") is None:
+        raise HTTPException(status_code=404, detail=f"Эталонная кампания #{payload.reference_campaign_id} не найдена")
+
+    offer_catalog: dict[int, dict[str, Any]] = {
+        int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
+    }
+    ref_streams = sorted(
+        extract_rows(ref_streams_raw),
+        key=lambda s: (s.get("position") if s.get("position") is not None else 9999, int(s.get("id") or 0)),
+    )
+
+    targets_results: list[CampaignDiffTargetResult] = []
+    for target_id in payload.target_campaign_ids:
+        try:
+            tgt_cmp, tgt_streams_raw = await asyncio.gather(
+                client.get_campaign(target_id),
+                client.list_campaign_streams(target_id),
+            )
+        except KeitaroError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+        tgt_name = (
+            str(tgt_cmp.get("name") or f"Campaign #{target_id}") if isinstance(tgt_cmp, dict) else f"#{target_id}"
+        )
+        tgt_streams = sorted(
+            extract_rows(tgt_streams_raw),
+            key=lambda s: (s.get("position") if s.get("position") is not None else 9999, int(s.get("id") or 0)),
+        )
+
+        max_len = max(len(ref_streams), len(tgt_streams))
+        differences: list[StreamDriftItem] = []
+        in_sync = True
+        for idx in range(max_len):
+            ref_s = ref_streams[idx] if idx < len(ref_streams) else None
+            tgt_s = tgt_streams[idx] if idx < len(tgt_streams) else None
+            if ref_s is not None and tgt_s is None:
+                in_sync = False
+                differences.append(
+                    StreamDriftItem(
+                        stream_index=idx + 1,
+                        stream_name=str(ref_s.get("name") or f"Stream #{idx + 1}"),
+                        status="missing_in_target",
+                        details="Поток отсутствует в целевой кампании",
+                    )
+                )
+            elif ref_s is None and tgt_s is not None:
+                in_sync = False
+                differences.append(
+                    StreamDriftItem(
+                        stream_index=idx + 1,
+                        stream_name=str(tgt_s.get("name") or f"Stream #{idx + 1}"),
+                        status="extra_in_target",
+                        details="Лишний поток в целевой кампании",
+                    )
+                )
+            elif ref_s is not None and tgt_s is not None:
+                ref_schema = str(ref_s.get("schema") or "")
+                tgt_schema = str(tgt_s.get("schema") or "")
+                stream_name = str(ref_s.get("name") or tgt_s.get("name") or f"Stream #{idx + 1}")
+                if ref_schema != tgt_schema:
+                    in_sync = False
+                    differences.append(
+                        StreamDriftItem(
+                            stream_index=idx + 1,
+                            stream_name=stream_name,
+                            status="drift",
+                            details=f"Разные схемы потока: эталон '{ref_schema}' ≠ цель '{tgt_schema}'",
+                        )
+                    )
+                elif ref_schema == "landings":
+                    ref_offers = _normalize_stream_offers(ref_s, offer_catalog)
+                    tgt_offers = _normalize_stream_offers(tgt_s, offer_catalog)
+                    offer_diff = compute_offer_diff(tgt_offers, ref_offers)
+                    has_changes = any(d["change"] != "unchanged" for d in offer_diff)
+                    if has_changes:
+                        in_sync = False
+                        differences.append(
+                            StreamDriftItem(
+                                stream_index=idx + 1,
+                                stream_name=stream_name,
+                                status="drift",
+                                details="Расхождение в составе или долях офферов",
+                                offer_diff=offer_diff,
+                            )
+                        )
+                    else:
+                        differences.append(
+                            StreamDriftItem(
+                                stream_index=idx + 1,
+                                stream_name=stream_name,
+                                status="in_sync",
+                                details="Офферы и доли совпадают с эталоном",
+                            )
+                        )
+                else:
+                    ref_url = str(ref_s.get("action_payload") or "")
+                    tgt_url = str(tgt_s.get("action_payload") or "")
+                    if ref_url != tgt_url:
+                        in_sync = False
+                        differences.append(
+                            StreamDriftItem(
+                                stream_index=idx + 1,
+                                stream_name=stream_name,
+                                status="drift",
+                                details=f"URL редиректа отличается: эталон '{ref_url}' ≠ цель '{tgt_url}'",
+                            )
+                        )
+                    else:
+                        differences.append(
+                            StreamDriftItem(
+                                stream_index=idx + 1,
+                                stream_name=stream_name,
+                                status="in_sync",
+                                details="Redirect URL совпадает с эталоном",
+                            )
+                        )
+
+        targets_results.append(
+            CampaignDiffTargetResult(
+                campaign_id=target_id,
+                campaign_name=tgt_name,
+                in_sync=in_sync,
+                differences=differences,
+            )
+        )
+
+    return CampaignDiffResponse(
+        reference_campaign_id=payload.reference_campaign_id,
+        reference_campaign_name=str(ref_cmp.get("name") or f"Campaign #{payload.reference_campaign_id}"),
+        targets=targets_results,
+    )
+
+
+@router.post("/diff/align", response_model=CampaignDiffAlignResponse)
+async def align_campaigns_to_reference(
+    payload: CampaignDiffRequest,
+    db: Session = Depends(get_db),
+    client: KeitaroClient = Depends(get_keitaro_client),
+) -> CampaignDiffAlignResponse:
+    """Выравнивает состав и доли офферов (landings-потоков) целевых кампаний по эталонной кампании."""
+    try:
+        ref_streams_raw = await client.list_campaign_streams(payload.reference_campaign_id)
+    except KeitaroError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    ref_landings = [
+        s
+        for s in sorted(
+            extract_rows(ref_streams_raw),
+            key=lambda s: (s.get("position") if s.get("position") is not None else 9999, int(s.get("id") or 0)),
+        )
+        if s.get("schema") == "landings"
+    ]
+    if not ref_landings:
+        raise HTTPException(
+            status_code=400,
+            detail="В эталонной кампании нет потоков со схемой landings для выравнивания",
+        )
+
+    results: list[CampaignDiffAlignItem] = []
+    for target_id in payload.target_campaign_ids:
+        try:
+            tgt_cmp, tgt_streams_raw = await asyncio.gather(
+                client.get_campaign(target_id),
+                client.list_campaign_streams(target_id),
+            )
+            tgt_name = (
+                str(tgt_cmp.get("name") or f"Campaign #{target_id}")
+                if isinstance(tgt_cmp, dict)
+                else f"Campaign #{target_id}"
+            )
+            tgt_landings = [
+                s
+                for s in sorted(
+                    extract_rows(tgt_streams_raw),
+                    key=lambda s: (
+                        s.get("position") if s.get("position") is not None else 9999,
+                        int(s.get("id") or 0),
+                    ),
+                )
+                if s.get("schema") == "landings" and s.get("id") is not None
+            ]
+            updated_count = 0
+            for idx, tgt_stream in enumerate(tgt_landings):
+                ref_stream = ref_landings[min(idx, len(ref_landings) - 1)]
+                ref_offers_raw = ref_stream.get("offers")
+                if not isinstance(ref_offers_raw, list) or not ref_offers_raw:
+                    continue
+                clean_offers = [
+                    {
+                        "offer_id": int(o["offer_id"]),
+                        "share": int(o.get("share") or 0),
+                        "state": str(o.get("state") or "active"),
+                    }
+                    for o in ref_offers_raw
+                    if isinstance(o, dict) and o.get("offer_id") is not None
+                ]
+                await client.update_stream(int(tgt_stream["id"]), {"offers": clean_offers})
+                updated_count += 1
+            results.append(
+                CampaignDiffAlignItem(
+                    campaign_id=target_id,
+                    campaign_name=tgt_name,
+                    updated_streams=updated_count,
+                    status="success",
+                )
+            )
+        except KeitaroError as exc:
+            results.append(
+                CampaignDiffAlignItem(
+                    campaign_id=target_id,
+                    campaign_name=f"Campaign #{target_id}",
+                    updated_streams=0,
+                    status="error",
+                    error=exc.message,
+                )
+            )
+
+    succeeded = sum(1 for r in results if r.status == "success")
+    failed = len(results) - succeeded
+    log_operation(
+        db,
+        operation="bulk.campaign.align",
+        resource_type="campaign",
+        resource_id=payload.reference_campaign_id,
+        summary=(
+            f"[Diff Align] Выравнивание по эталону #{payload.reference_campaign_id}: "
+            f"успешно {succeeded} из {len(results)}"
+        ),
+        status="success" if failed == 0 else "error",
+        details={
+            "reference_campaign_id": payload.reference_campaign_id,
+            "target_campaign_ids": payload.target_campaign_ids,
+            "succeeded": succeeded,
+            "failed": failed,
+        },
+    )
+    return CampaignDiffAlignResponse(
+        reference_campaign_id=payload.reference_campaign_id,
+        total=len(results),
+        succeeded=succeeded,
+        failed=failed,
+        results=results,
+    )
+
+
+async def _collect_stream_update_plan(
+    payload: BulkStreamUpdateRequest,
+    client: KeitaroClient,
+) -> list[tuple[BulkStreamUpdateItem, dict[str, Any]]]:
+    plan: list[tuple[BulkStreamUpdateItem, dict[str, Any]]] = []
+    for cid in dict.fromkeys(payload.campaign_ids):
+        try:
+            cmp_raw, streams_raw = await asyncio.gather(
+                client.get_campaign(cid),
+                client.list_campaign_streams(cid),
+            )
+        except KeitaroError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+        cname = str(cmp_raw.get("name") or f"Campaign #{cid}") if isinstance(cmp_raw, dict) else f"Campaign #{cid}"
+        for stream in extract_rows(streams_raw):
+            if stream.get("id") is None or stream.get("state") == "deleted":
+                continue
+            sid = int(stream["id"])
+            sname = str(stream.get("name") or f"Stream #{sid}")
+            schema_name = str(stream.get("schema") or "")
+            old_url = str(stream.get("action_payload") or "") if schema_name != "landings" else None
+            old_countries = _extract_country_codes(stream)
+
+            update_body: dict[str, Any] = {}
+            new_url = old_url
+            if payload.redirect_url and schema_name != "landings" and old_url != payload.redirect_url:
+                update_body["action_payload"] = payload.redirect_url
+                new_url = payload.redirect_url
+
+            new_countries = list(old_countries)
+            if payload.add_countries or payload.remove_countries:
+                if old_countries or schema_name != "landings":
+                    for code in payload.add_countries:
+                        if code not in new_countries:
+                            new_countries.append(code)
+                    new_countries = [c for c in new_countries if c not in payload.remove_countries]
+                    if new_countries != old_countries:
+                        raw_filters = stream.get("filters")
+                        current_filters: list[dict[str, Any]] = [
+                            dict(f)
+                            for f in (raw_filters if isinstance(raw_filters, list) else [])
+                            if isinstance(f, dict)
+                        ]
+                        other_filters = [f for f in current_filters if f.get("name") != "country"]
+                        if new_countries:
+                            existing_country = next((f for f in current_filters if f.get("name") == "country"), None)
+                            mode = str(existing_country.get("mode") or "accept") if existing_country else "accept"
+                            other_filters.insert(0, {"name": "country", "mode": mode, "payload": new_countries})
+                        update_body["filters"] = other_filters
+
+            if update_body:
+                plan.append(
+                    (
+                        BulkStreamUpdateItem(
+                            campaign_id=cid,
+                            campaign_name=cname,
+                            stream_id=sid,
+                            stream_name=sname,
+                            schema_name=schema_name or None,
+                            old_redirect_url=old_url,
+                            new_redirect_url=new_url,
+                            old_countries=old_countries,
+                            new_countries=new_countries,
+                            status="pending",
+                        ),
+                        update_body,
+                    )
+                )
+    return plan
+
+
+@router.post("/bulk-stream-update/preview", response_model=BulkStreamUpdatePreviewResponse)
+async def preview_bulk_stream_update(
+    payload: BulkStreamUpdateRequest,
+    client: KeitaroClient = Depends(get_keitaro_client),
+) -> BulkStreamUpdatePreviewResponse:
+    """Предпросмотр массового обновления safe-page URL и/или GEO-фильтров потоков."""
+    plan = await _collect_stream_update_plan(payload, client)
+    return BulkStreamUpdatePreviewResponse(affected_streams=[item for item, _ in plan])
+
+
+@router.post("/bulk-stream-update/apply", response_model=BulkStreamUpdateApplyResponse)
+async def apply_bulk_stream_update(
+    payload: BulkStreamUpdateRequest,
+    db: Session = Depends(get_db),
+    client: KeitaroClient = Depends(get_keitaro_client),
+) -> BulkStreamUpdateApplyResponse:
+    """Применяет массовое обновление URL редиректа и/или GEO-фильтров потоков."""
+    plan = await _collect_stream_update_plan(payload, client)
+    results: list[BulkStreamUpdateItem] = []
+
+    for item, update_body in plan:
+        try:
+            await client.update_stream(item.stream_id, update_body)
+            results.append(item.model_copy(update={"status": "success"}))
+        except KeitaroError as exc:
+            results.append(item.model_copy(update={"status": "error", "error": exc.message}))
+
+    succeeded = sum(1 for r in results if r.status == "success")
+    failed = len(results) - succeeded
+    log_operation(
+        db,
+        operation="bulk.stream.update",
+        resource_type="stream",
+        resource_id=None,
+        summary=f"[Bulk] Обновление фильтров/URL потоков: успешно {succeeded} из {len(results)}",
+        status="success" if failed == 0 else "error",
+        details={
+            "campaign_ids": payload.campaign_ids,
+            "redirect_url": payload.redirect_url,
+            "add_countries": payload.add_countries,
+            "remove_countries": payload.remove_countries,
+            "succeeded": succeeded,
+            "failed": failed,
+        },
+    )
+    return BulkStreamUpdateApplyResponse(
+        total=len(results),
+        succeeded=succeeded,
+        failed=failed,
+        results=results,
+    )
+
+
+@router.get("/export")
+async def export_campaigns_config(
+    format: Literal["json", "csv"] = Query(default="json", description="Формат экспорта: json или csv"),  # noqa: A002
+    campaign_ids: str | None = Query(default=None, description="ID кампаний через запятую (пусто = все)"),
+    client: KeitaroClient = Depends(get_keitaro_client),
+) -> Response:
+    """Экспортирует конфигурации кампаний и их потоков в JSON или CSV (бэкап/перенос)."""
+    try:
+        campaigns_raw = await client.list_campaigns(limit=500, offset=0)
+    except KeitaroError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    allowed_ids: set[int] | None = None
+    if campaign_ids and campaign_ids.strip():
+        allowed_ids = {int(part.strip()) for part in campaign_ids.split(",") if part.strip().isdigit()}
+
+    campaigns = [
+        row
+        for row in extract_rows(campaigns_raw)
+        if row.get("id") is not None
+        and row.get("state") != "deleted"
+        and (allowed_ids is None or int(row["id"]) in allowed_ids)
+    ]
+
+    exported: list[dict[str, Any]] = []
+    for cmp_row in campaigns:
+        cid = int(cmp_row["id"])
+        try:
+            streams_raw = await client.list_campaign_streams(cid)
+            streams = extract_rows(streams_raw)
+        except KeitaroError:
+            streams = []
+        exported.append({"campaign": cmp_row, "streams": streams})
+
+    if format == "json":
+        content = json.dumps(exported, ensure_ascii=False, indent=2)
+        return Response(
+            content=content,
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="keitaro-campaigns-export.json"'},
+        )
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "campaign_id",
+            "campaign_name",
+            "alias",
+            "state",
+            "domain",
+            "group",
+            "stream_id",
+            "stream_name",
+            "schema",
+            "countries",
+            "redirect_url",
+            "offers",
+        ]
+    )
+    for entry in exported:
+        cmp_row = entry["campaign"]
+        streams = entry["streams"] or [{}]
+        for st in streams:
+            countries = ",".join(_extract_country_codes(st)) if st else ""
+            raw_offers = st.get("offers") if isinstance(st, dict) else None
+            offers_str = (
+                ";".join(
+                    f"{o.get('offer_id')}:{o.get('share', 0)}%"
+                    for o in raw_offers
+                    if isinstance(o, dict) and o.get("offer_id") is not None
+                )
+                if isinstance(raw_offers, list)
+                else ""
+            )
+            writer.writerow(
+                [
+                    cmp_row.get("id", ""),
+                    cmp_row.get("name", ""),
+                    cmp_row.get("alias", ""),
+                    cmp_row.get("state", ""),
+                    cmp_row.get("domain", ""),
+                    cmp_row.get("group", ""),
+                    st.get("id", "") if isinstance(st, dict) else "",
+                    st.get("name", "") if isinstance(st, dict) else "",
+                    st.get("schema", "") if isinstance(st, dict) else "",
+                    countries,
+                    st.get("action_payload", "") if isinstance(st, dict) else "",
+                    offers_str,
+                ]
+            )
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="keitaro-campaigns-export.csv"'},
     )

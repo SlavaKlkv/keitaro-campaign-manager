@@ -1,10 +1,27 @@
 """Асинхронный HTTP-клиент для работы с Keitaro Admin API v1."""
 
+import asyncio
 from typing import Any
 
 import httpx
 
 from app.config import Settings
+
+_RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
+
+
+def _retry_delay_seconds(response: httpx.Response, attempt: int) -> float:
+    """Вычисляет задержку перед повторным GET-запросом с учётом Retry-After."""
+    if response.status_code == 429:
+        raw_retry_after = response.headers.get("Retry-After")
+        if raw_retry_after is not None:
+            try:
+                parsed = float(raw_retry_after.strip())
+                if parsed >= 0:
+                    return min(parsed, 2.0)
+            except ValueError:
+                pass
+    return 0.1 * (2**attempt)
 
 
 class KeitaroError(Exception):
@@ -47,12 +64,20 @@ class KeitaroClient:
         self,
         settings: Settings,
         *,
+        base_url: str | None = None,
+        api_key: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        max_retries: int = 2,
     ) -> None:
-        base_url = settings.keitaro_base_url.rstrip("/")
+        resolved_base = (
+            Settings.normalize_keitaro_base_url(base_url) if base_url is not None else settings.keitaro_base_url
+        )
+        resolved_key = api_key if api_key is not None else settings.keitaro_api_key.get_secret_value()
+        self.base_url = resolved_base.rstrip("/")
+        self._max_retries = max(0, max_retries)
         self._client = httpx.AsyncClient(
-            base_url=f"{base_url}/admin_api/v1/",
-            headers={"Api-Key": settings.keitaro_api_key.get_secret_value()},
+            base_url=f"{self.base_url}/admin_api/v1/",
+            headers={"Api-Key": resolved_key},
             timeout=settings.keitaro_timeout_seconds,
             transport=transport,
         )
@@ -75,17 +100,29 @@ class KeitaroClient:
         params: dict[str, str | int] | None = None,
         json_body: dict[str, Any] | None = None,
     ) -> Any:
-        try:
-            response = await self._client.request(
-                method,
-                path.lstrip("/"),
-                params=params,
-                json=json_body,
-            )
-        except httpx.TimeoutException as exc:
-            raise KeitaroError("Превышено время ожидания ответа от Keitaro API", status_code=504) from exc
-        except httpx.RequestError as exc:
-            raise KeitaroError("Не удалось подключиться к серверу Keitaro API", status_code=502) from exc
+        is_idempotent_get = method.upper() == "GET"
+        attempts = (self._max_retries + 1) if is_idempotent_get else 1
+        response: httpx.Response | None = None
+
+        for attempt in range(attempts):
+            try:
+                response = await self._client.request(
+                    method,
+                    path.lstrip("/"),
+                    params=params,
+                    json=json_body,
+                )
+            except httpx.TimeoutException as exc:
+                raise KeitaroError("Превышено время ожидания ответа от Keitaro API", status_code=504) from exc
+            except httpx.RequestError as exc:
+                raise KeitaroError("Не удалось подключиться к серверу Keitaro API", status_code=502) from exc
+
+            if is_idempotent_get and response.status_code in _RETRYABLE_STATUS_CODES and attempt < attempts - 1:
+                await asyncio.sleep(_retry_delay_seconds(response, attempt))
+                continue
+            break
+
+        assert response is not None
 
         if response.status_code in (401, 403):
             raise KeitaroError(

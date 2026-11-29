@@ -1,8 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { api } from "../api/client";
 import type {
-  BulkCampaignCleanupPreviewResponse,
   BulkCampaignCleanupApplyResponse,
+  BulkCampaignCleanupPreviewResponse,
   BulkCampaignCreateItem,
   BulkCampaignCreateResponse,
   BulkCampaignStateResponse,
@@ -10,9 +16,14 @@ import type {
   BulkDomainSwapPreviewResponse,
   BulkOfferReplaceApplyResponse,
   BulkOfferReplacePreviewResponse,
+  BulkStreamUpdateApplyResponse,
+  BulkStreamUpdatePreviewResponse,
+  CampaignDiffAlignResponse,
+  CampaignDiffResponse,
   CampaignHealthSummary,
   CampaignSummary,
   CloneGeosResponse,
+  HealthNotifyResponse,
   MetaResponse,
   OfferUsageResponse,
 } from "../types";
@@ -23,6 +34,8 @@ type BulkTab =
   | "replace"
   | "state"
   | "domain"
+  | "diff"
+  | "stream_update"
   | "inspector"
   | "cleanup";
 
@@ -157,6 +170,37 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
   const [cleanupResult, setCleanupResult] =
     useState<BulkCampaignCleanupApplyResponse | null>(null);
 
+  // --- 8. Сравнение кампаний (Diff / Align) ---
+  const [diffRefId, setDiffRefId] = useState<string>("");
+  const [diffTargetIds, setDiffTargetIds] = useState<number[]>([]);
+  const [diffBusy, setDiffBusy] = useState(false);
+  const [diffError, setDiffError] = useState<string | null>(null);
+  const [diffResult, setDiffResult] = useState<CampaignDiffResponse | null>(
+    null
+  );
+  const [alignResult, setAlignResult] =
+    useState<CampaignDiffAlignResponse | null>(null);
+
+  // --- 9. Массовое обновление фильтров GEO и Redirect URL ---
+  const [streamUpdIds, setStreamUpdIds] = useState<number[]>([]);
+  const [streamUpdUrl, setStreamUpdUrl] = useState<string>("");
+  const [streamUpdAddGeos, setStreamUpdAddGeos] = useState<string>("");
+  const [streamUpdRemoveGeos, setStreamUpdRemoveGeos] = useState<string>("");
+  const [streamUpdBusy, setStreamUpdBusy] = useState(false);
+  const [streamUpdError, setStreamUpdError] = useState<string | null>(null);
+  const [streamUpdPreview, setStreamUpdPreview] =
+    useState<BulkStreamUpdatePreviewResponse | null>(null);
+  const [streamUpdResult, setStreamUpdResult] =
+    useState<BulkStreamUpdateApplyResponse | null>(null);
+
+  // --- Экспорт и Health-отчёт ---
+  const [exportBusy, setExportBusy] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const [notifyResult, setNotifyResult] = useState<HealthNotifyResponse | null>(
+    null
+  );
+  const [globalBulkError, setGlobalBulkError] = useState<string | null>(null);
+
   const loadCampaigns = useCallback(async () => {
     try {
       const [list, healthMap] = await Promise.all([
@@ -166,6 +210,13 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
       setCampaigns(list);
       setCampaignsHealth(healthMap);
       setCloneCampaignId((prev) =>
+        prev && list.some((c) => String(c.id) === prev)
+          ? prev
+          : list.length > 0
+            ? String(list[0].id)
+            : ""
+      );
+      setDiffRefId((prev) =>
         prev && list.some((c) => String(c.id) === prev)
           ? prev
           : list.length > 0
@@ -455,8 +506,199 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
     }
   };
 
+  const handleBulkCsvUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length > 0 && /name|название/i.test(lines[0]) && /geo/i.test(lines[0])) {
+        lines.shift();
+      }
+      setBulkText(lines.join("\n"));
+      setBulkError(null);
+    } catch {
+      setBulkError("Не удалось прочитать CSV-файл");
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  const handleExportConfigs = async (format: "json" | "csv") => {
+    setExportBusy(true);
+    setGlobalBulkError(null);
+    try {
+      await api.exportCampaigns(format);
+    } catch (err) {
+      setGlobalBulkError(
+        err instanceof Error ? err.message : "Не удалось экспортировать конфигурации"
+      );
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const handleNotifyHealth = async () => {
+    setNotifyBusy(true);
+    setGlobalBulkError(null);
+    setNotifyResult(null);
+    try {
+      const res = await api.notifyHealth();
+      setNotifyResult(res);
+    } catch (err) {
+      setGlobalBulkError(
+        err instanceof Error ? err.message : "Не удалось отправить Health-отчёт"
+      );
+    } finally {
+      setNotifyBusy(false);
+    }
+  };
+
+  const handleRunDiff = async () => {
+    if (!diffRefId || diffTargetIds.length === 0) return;
+    setDiffBusy(true);
+    setDiffError(null);
+    setDiffResult(null);
+    setAlignResult(null);
+    try {
+      const res = await api.diffCampaigns(Number(diffRefId), diffTargetIds);
+      setDiffResult(res);
+    } catch (err) {
+      setDiffError(
+        err instanceof Error ? err.message : "Ошибка сравнения кампаний"
+      );
+    } finally {
+      setDiffBusy(false);
+    }
+  };
+
+  const handleAlignToRef = async () => {
+    if (!diffRefId || diffTargetIds.length === 0) return;
+    setDiffBusy(true);
+    setDiffError(null);
+    setAlignResult(null);
+    try {
+      const res = await api.alignCampaigns(Number(diffRefId), diffTargetIds);
+      setAlignResult(res);
+      const updatedDiff = await api.diffCampaigns(
+        Number(diffRefId),
+        diffTargetIds
+      );
+      setDiffResult(updatedDiff);
+    } catch (err) {
+      setDiffError(
+        err instanceof Error ? err.message : "Ошибка выравнивания кампаний"
+      );
+    } finally {
+      setDiffBusy(false);
+    }
+  };
+
+  const parseGeos = (raw: string): string[] =>
+    raw
+      .split(/[\s,;]+/)
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+
+  const handlePreviewStreamUpdate = async () => {
+    if (streamUpdIds.length === 0) return;
+    setStreamUpdBusy(true);
+    setStreamUpdError(null);
+    setStreamUpdPreview(null);
+    setStreamUpdResult(null);
+    try {
+      const res = await api.previewBulkStreamUpdate({
+        campaign_ids: streamUpdIds,
+        redirect_url: streamUpdUrl.trim() || null,
+        add_countries: parseGeos(streamUpdAddGeos),
+        remove_countries: parseGeos(streamUpdRemoveGeos),
+      });
+      setStreamUpdPreview(res);
+    } catch (err) {
+      setStreamUpdError(
+        err instanceof Error ? err.message : "Ошибка предпросмотра"
+      );
+    } finally {
+      setStreamUpdBusy(false);
+    }
+  };
+
+  const handleApplyStreamUpdate = async () => {
+    if (streamUpdIds.length === 0) return;
+    setStreamUpdBusy(true);
+    setStreamUpdError(null);
+    setStreamUpdResult(null);
+    try {
+      const res = await api.applyBulkStreamUpdate({
+        campaign_ids: streamUpdIds,
+        redirect_url: streamUpdUrl.trim() || null,
+        add_countries: parseGeos(streamUpdAddGeos),
+        remove_countries: parseGeos(streamUpdRemoveGeos),
+      });
+      setStreamUpdResult(res);
+    } catch (err) {
+      setStreamUpdError(
+        err instanceof Error ? err.message : "Ошибка массового обновления потоков"
+      );
+    } finally {
+      setStreamUpdBusy(false);
+    }
+  };
+
   return (
     <div className="stack">
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <p className="eyebrow">Бэкап и мониторинг</p>
+            <p className="muted-copy">
+              Выгрузите текущие конфигурации кампаний и потоков перед массовыми правками или отправьте Health-отчёт.
+            </p>
+          </div>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={exportBusy}
+              onClick={() => void handleExportConfigs("json")}
+            >
+              Экспорт JSON
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={exportBusy}
+              onClick={() => void handleExportConfigs("csv")}
+            >
+              Экспорт CSV
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              disabled={notifyBusy}
+              onClick={() => void handleNotifyHealth()}
+            >
+              {notifyBusy ? "Проверка…" : "Отправить Health-отчёт"}
+            </button>
+          </div>
+        </div>
+        {globalBulkError && (
+          <div className="alert alert-danger" style={{ marginTop: "0.75rem" }} role="alert">
+            {globalBulkError}
+          </div>
+        )}
+        {notifyResult && (
+          <div className="alert alert-success" style={{ marginTop: "0.75rem" }} role="status">
+            Проверено кампаний: <strong>{notifyResult.checked_campaigns}</strong> · С
+            проблемами: <strong>{notifyResult.unhealthy_campaigns}</strong> · Каналы:{" "}
+            {notifyResult.delivered_channels.length > 0
+              ? notifyResult.delivered_channels.join(", ")
+              : "webhook/telegram не настроены (локальный отчёт)"}
+            {notifyResult.errors.length > 0 && ` · Ошибки: ${notifyResult.errors.join("; ")}`}
+          </div>
+        )}
+      </section>
+
       <div
         className="nav-tabs"
         role="tablist"
@@ -469,6 +711,8 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
             ["replace", "Замена оффера"],
             ["state", "Статус кампаний"],
             ["domain", "Смена домена"],
+            ["diff", "Сравнение (Diff)"],
+            ["stream_update", "Фильтры / URL"],
             ["inspector", "Инспектор оффера"],
             ["cleanup", "Уборка тестовых"],
           ] as [BulkTab, string][]
@@ -503,7 +747,21 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
 
         <form className="form-grid" onSubmit={handleBulkCreate}>
           <div className="field field-span-2">
-            <label htmlFor="bulk-lines">Список кампаний</label>
+            <div
+              className="btn-row"
+              style={{ justifyContent: "space-between", marginBottom: "0.35rem" }}
+            >
+              <label htmlFor="bulk-lines">Список кампаний</label>
+              <label className="btn btn-secondary btn-sm" style={{ cursor: "pointer" }}>
+                Загрузить CSV
+                <input
+                  type="file"
+                  accept=".csv,.txt"
+                  onChange={(e) => void handleBulkCsvUpload(e)}
+                  style={{ display: "none" }}
+                />
+              </label>
+            </div>
             <textarea
               id="bulk-lines"
               rows={5}
@@ -1504,6 +1762,299 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
             >
               Удалено кампаний: {cleanupResult.succeeded} из{" "}
               {cleanupResult.total} (ошибок: {cleanupResult.failed}).
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 8. Сравнение кампаний (Diff / Drift Check) */}
+      {bulkTab === "diff" && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <p className="eyebrow">Drift Check</p>
+              <h1 className="page-title">Сравнение кампаний (Campaign Diff)</h1>
+              <p className="muted-copy">
+                Выберите эталонную кампанию и клоны, чтобы проверить расхождения по
+                потокам, офферам, долям и выровнять их по эталону.
+              </p>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="field field-span-2">
+              <label htmlFor="diff-ref-cmp">Эталонная кампания</label>
+              <select
+                id="diff-ref-cmp"
+                value={diffRefId}
+                onChange={(e) => {
+                  setDiffRefId(e.target.value);
+                  setDiffTargetIds((prev) =>
+                    prev.filter((id) => String(id) !== e.target.value)
+                  );
+                }}
+              >
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    #{c.id} · {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field field-span-2">
+              <label>Целевые кампании для сравнения</label>
+              <div className="table-wrap" style={{ maxHeight: "14rem", overflowY: "auto" }}>
+                <table className="data-table">
+                  <tbody>
+                    {campaigns
+                      .filter((c) => String(c.id) !== diffRefId)
+                      .map((c) => {
+                        const checked = diffTargetIds.includes(c.id);
+                        return (
+                          <tr key={c.id}>
+                            <td style={{ width: "2.5rem" }}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                aria-label={`Сравнить ${c.name}`}
+                                onChange={() =>
+                                  setDiffTargetIds((prev) =>
+                                    prev.includes(c.id)
+                                      ? prev.filter((id) => id !== c.id)
+                                      : [...prev, c.id]
+                                  )
+                                }
+                              />
+                            </td>
+                            <td>
+                              #{c.id} · {c.name}
+                            </td>
+                            <td>{c.group || "—"}</td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="btn-row" style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={diffBusy || !diffRefId || diffTargetIds.length === 0}
+              onClick={() => void handleRunDiff()}
+            >
+              {diffBusy ? "Сравнение…" : "Сравнить с эталоном"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={diffBusy || !diffRefId || diffTargetIds.length === 0}
+              onClick={() => void handleAlignToRef()}
+            >
+              Выровнять по эталону
+            </button>
+          </div>
+
+          {diffError && (
+            <div className="alert alert-danger" style={{ marginTop: "0.875rem" }} role="alert">
+              {diffError}
+            </div>
+          )}
+
+          {alignResult && (
+            <div className="alert alert-success" style={{ marginTop: "0.875rem" }} role="status">
+              Выровнено кампаний: {alignResult.succeeded} из {alignResult.total} (ошибок:{" "}
+              {alignResult.failed}).
+            </div>
+          )}
+
+          {diffResult && (
+            <div className="stack" style={{ marginTop: "1rem" }}>
+              {diffResult.targets.map((t) => (
+                <div key={t.campaign_id} className="card">
+                  <div className="card-head">
+                    <strong>
+                      #{t.campaign_id} · {t.campaign_name}
+                    </strong>
+                    <span
+                      className={`status-badge ${
+                        t.in_sync ? "status-success" : "status-warning"
+                      }`}
+                    >
+                      {t.in_sync ? "Совпадает" : "Есть расхождения"}
+                    </span>
+                  </div>
+                  <ul className="diff-list" style={{ marginTop: "0.5rem" }}>
+                    {t.differences.map((d) => (
+                      <li key={`${t.campaign_id}-${d.stream_index}`} className="diff-item">
+                        <strong>
+                          Поток #{d.stream_index} ({d.stream_name}):
+                        </strong>{" "}
+                        <span>{d.details}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 9. Массовое обновление фильтров GEO и URL редиректа */}
+      {bulkTab === "stream_update" && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <p className="eyebrow">Safe-page и GEO</p>
+              <h1 className="page-title">Массовое обновление фильтров и URL</h1>
+              <p className="muted-copy">
+                Обновите URL редиректа и/или добавьте/удалите страны в GEO-фильтрах
+                выбранных кампаний с предпросмотром.
+              </p>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="field field-span-2">
+              <label htmlFor="stream-upd-url">Новый URL редиректа (опционально)</label>
+              <input
+                id="stream-upd-url"
+                type="url"
+                placeholder="https://safe-page.example.com"
+                value={streamUpdUrl}
+                onChange={(e) => setStreamUpdUrl(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="stream-upd-add">Добавить GEO (через запятую)</label>
+              <input
+                id="stream-upd-add"
+                type="text"
+                placeholder="AT, CH"
+                value={streamUpdAddGeos}
+                onChange={(e) => setStreamUpdAddGeos(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="stream-upd-rem">Удалить GEO (через запятую)</label>
+              <input
+                id="stream-upd-rem"
+                type="text"
+                placeholder="RU, BY"
+                value={streamUpdRemoveGeos}
+                onChange={(e) => setStreamUpdRemoveGeos(e.target.value)}
+              />
+            </div>
+            <div className="field field-span-2">
+              <label>Выберите кампании ({streamUpdIds.length} выбрано)</label>
+              <div className="table-wrap" style={{ maxHeight: "14rem", overflowY: "auto" }}>
+                <table className="data-table">
+                  <tbody>
+                    {campaigns.map((c) => {
+                      const checked = streamUpdIds.includes(c.id);
+                      return (
+                        <tr key={c.id}>
+                          <td style={{ width: "2.5rem" }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              aria-label={`Обновить ${c.name}`}
+                              onChange={() =>
+                                setStreamUpdIds((prev) =>
+                                  prev.includes(c.id)
+                                    ? prev.filter((id) => id !== c.id)
+                                    : [...prev, c.id]
+                                )
+                              }
+                            />
+                          </td>
+                          <td>
+                            #{c.id} · {c.name}
+                          </td>
+                          <td>{c.group || "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="btn-row" style={{ marginTop: "1rem" }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={streamUpdBusy || streamUpdIds.length === 0}
+              onClick={() => void handlePreviewStreamUpdate()}
+            >
+              {streamUpdBusy ? "Загрузка…" : "Предпросмотр"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={streamUpdBusy || streamUpdIds.length === 0}
+              onClick={() => void handleApplyStreamUpdate()}
+            >
+              Применить изменения
+            </button>
+          </div>
+
+          {streamUpdError && (
+            <div className="alert alert-danger" style={{ marginTop: "0.875rem" }} role="alert">
+              {streamUpdError}
+            </div>
+          )}
+
+          {streamUpdPreview && (
+            <div className="stack" style={{ marginTop: "1rem" }}>
+              {streamUpdPreview.affected_streams.length === 0 ? (
+                <p className="muted-copy">Подходящих потоков для изменения не найдено.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Кампания</th>
+                        <th>Поток</th>
+                        <th>URL было → стало</th>
+                        <th>GEO было → стало</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {streamUpdPreview.affected_streams.map((s) => (
+                        <tr key={s.stream_id}>
+                          <td>
+                            #{s.campaign_id} · {s.campaign_name}
+                          </td>
+                          <td>
+                            #{s.stream_id} · {s.stream_name}
+                          </td>
+                          <td>
+                            {s.old_redirect_url || "—"} → {s.new_redirect_url || "—"}
+                          </td>
+                          <td>
+                            {s.old_countries.join(",") || "—"} →{" "}
+                            {s.new_countries.join(",") || "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {streamUpdResult && (
+            <div className="alert alert-success" style={{ marginTop: "1rem" }} role="status">
+              Обновлено потоков: {streamUpdResult.succeeded} из {streamUpdResult.total}{" "}
+              (ошибок: {streamUpdResult.failed}).
             </div>
           )}
         </section>

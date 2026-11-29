@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.deps import get_keitaro_client
 from app.health_audit import audit_campaign_streams
+from app.keitaro import KeitaroError
 from app.main import app
 
 
@@ -93,6 +94,30 @@ def test_audit_campaign_streams_detects_all_issue_types() -> None:
     codes = {i.code for i in bad_health.issues}
     assert codes == {"archived_or_deleted_offer", "duplicate_offers", "invalid_share_sum"}
 
+    redirect_health = audit_campaign_streams(
+        [{"id": 12, "name": "Geo", "schema": "redirect", "state": "active", "action_payload": ""}],
+        catalog,
+    )
+    assert redirect_health.status == "error"
+    assert [i.code for i in redirect_health.issues] == ["redirect_missing_url"]
+
+    zero_share_health = audit_campaign_streams(
+        [
+            {
+                "id": 13,
+                "name": "Zero",
+                "schema": "landings",
+                "state": "active",
+                "offers": [
+                    {"offer_id": 1, "share": 100, "state": "active"},
+                    {"offer_id": 1, "share": 0, "state": "active"},
+                ],
+            }
+        ],
+        catalog,
+    )
+    assert any(i.code == "zero_share_active_offer" and i.severity == "warning" for i in zero_share_health.issues)
+
 
 def test_campaign_health_endpoint(api_client: TestClient) -> None:
     """GET /health и GET /streams возвращают корректную сводку здоровья."""
@@ -103,7 +128,7 @@ def test_campaign_health_endpoint(api_client: TestClient) -> None:
 
     app.dependency_overrides[get_keitaro_client] = _override
     try:
-        health_resp = api_client.get("/api/campaigns/health")
+        health_resp = api_client.get("/api/v1/campaigns/health")
         assert health_resp.status_code == 200
         health_map = health_resp.json()
         assert health_map["101"]["status"] == "ok"
@@ -113,8 +138,34 @@ def test_campaign_health_endpoint(api_client: TestClient) -> None:
             "invalid_share_sum",
         }
 
-        streams_resp = api_client.get("/api/campaigns/102/streams")
+        streams_resp = api_client.get("/api/v1/campaigns/102/streams")
         assert streams_resp.status_code == 200
         assert streams_resp.json()["health"]["status"] == "error"
+    finally:
+        app.dependency_overrides.pop(get_keitaro_client, None)
+
+
+def test_campaign_health_reports_error_when_streams_fetch_fails(api_client: TestClient) -> None:
+    """GET /health не маскирует ошибку получения потоков как 'ok'."""
+
+    class FailingStreamsKeitaro(FakeAnalyticsKeitaro):
+        async def list_campaign_streams(self, campaign_id: int) -> list[dict[str, Any]]:
+            if campaign_id == 102:
+                raise KeitaroError("Upstream timeout", status_code=502)
+            return await super().list_campaign_streams(campaign_id)
+
+    fake = FailingStreamsKeitaro()
+
+    async def _override() -> AsyncGenerator[FakeAnalyticsKeitaro]:
+        yield fake
+
+    app.dependency_overrides[get_keitaro_client] = _override
+    try:
+        health_resp = api_client.get("/api/v1/campaigns/health")
+        assert health_resp.status_code == 200
+        health_map = health_resp.json()
+        assert health_map["101"]["status"] == "ok"
+        assert health_map["102"]["status"] == "error"
+        assert [i["code"] for i in health_map["102"]["issues"]] == ["streams_fetch_failed"]
     finally:
         app.dependency_overrides.pop(get_keitaro_client, None)
