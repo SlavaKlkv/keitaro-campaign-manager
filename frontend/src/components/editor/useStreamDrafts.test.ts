@@ -149,4 +149,14 @@ describe("сохранность черновиков", () => {
     ]);
     expect(result.current.anyDirty).toBe(true);
   });
+  it("CANCEL откатывает доли к baseline и снимает dirty", () => {
+    const { result } = setup();
+    act(() => result.current.handleShareChange(1, 10, "60"));
+    expect(result.current.anyDirty).toBe(true);
+    act(() => result.current.handleCancelDraft(1));
+    expect(result.current.streamStates[1].draft.map((o) => o.share)).toEqual([
+      50, 50,
+    ]);
+    expect(result.current.anyDirty).toBe(false);
+  });
 });

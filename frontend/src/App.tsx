@@ -29,71 +29,13 @@ import type {
   MetaResponse,
   PendingRollback,
 } from "./types";
-
-type ActiveTab = "create" | "editor" | "operations" | "references" | "logs";
-
-const VALID_TABS: readonly ActiveTab[] = [
-  "create",
-  "editor",
-  "operations",
-  "references",
-  "logs",
-];
-
-/** Старые ключи вкладок из URL/localStorage → актуальные. */
-const LEGACY_TAB_MAP: Record<string, ActiveTab> = {
-  creator: "create",
-  bulk: "operations",
-};
-
-const TAB_STORAGE_KEY = "kcm-active-tab";
-
-function normalizeTab(raw: string | null): ActiveTab | null {
-  if (!raw) return null;
-  if ((VALID_TABS as readonly string[]).includes(raw)) {
-    return raw as ActiveTab;
-  }
-  return LEGACY_TAB_MAP[raw] ?? null;
-}
-
-function readInitialTab(): ActiveTab {
-  if (typeof window === "undefined") {
-    return "create";
-  }
-  const params = new URLSearchParams(window.location.search);
-  const fromUrl = normalizeTab(params.get("tab"));
-  if (fromUrl) return fromUrl;
-  // Deep-link режима создания (?create=package|clone) важнее сохранённой вкладки.
-  const createMode = params.get("create");
-  if (
-    createMode === "single" ||
-    createMode === "package" ||
-    createMode === "clone"
-  ) {
-    return "create";
-  }
-  try {
-    const fromStorage = normalizeTab(
-      window.localStorage.getItem(TAB_STORAGE_KEY),
-    );
-    if (fromStorage) return fromStorage;
-  } catch {
-    /* Игнорируем недоступность localStorage */
-  }
-  return "create";
-}
-
-function readInitialCampaignId(): number | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  const raw = new URLSearchParams(window.location.search).get("campaign");
-  if (!raw) {
-    return null;
-  }
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-}
+import {
+  type ActiveTab,
+  readInitialCampaignId,
+  readInitialTab,
+  shouldConfirmLeaveEditor,
+  TAB_STORAGE_KEY,
+} from "./utils/navigation";
 
 interface HealthState {
   status: string;
@@ -114,7 +56,7 @@ export function App() {
 
   const switchTab = useCallback(
     (nextTab: ActiveTab) => {
-      if (tab === "editor" && nextTab !== "editor" && editorDirty) {
+      if (shouldConfirmLeaveEditor(tab, nextTab, editorDirty)) {
         setPendingTab(nextTab);
         return;
       }
