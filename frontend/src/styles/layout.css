@@ -32,6 +32,13 @@
   box-shadow: inset 3px 0 0 var(--warning), var(--shadow-card);
 }
 
+/* Отступ под sticky-шапку и запас снизу, чтобы scrollIntoView
+   мог подтянуть блок результата к верху вьюпорта */
+.card.result-card {
+  scroll-margin-top: 5.5rem;
+  margin-bottom: min(70vh, 36rem);
+}
+
 .card-head,
 .section-head,
 .result-head {
