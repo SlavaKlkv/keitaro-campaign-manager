@@ -6,9 +6,7 @@ import type {
   CampaignSummary,
   CampaignTemplateItem,
   MetaResponse,
-  OfferItem,
   PendingRollback,
-  StreamFilterItem,
   StreamInfo,
 } from "../types";
 import {
@@ -16,6 +14,10 @@ import {
   recalculateDraftShares,
   type DraftOffer,
 } from "../utils/weights";
+import { CampaignMetaForm } from "./editor/CampaignMetaForm";
+import { NewStreamForm } from "./editor/NewStreamForm";
+import { StreamCard } from "./editor/StreamCard";
+import { toDraftOffers, type StreamState } from "./editor/types";
 
 interface CampaignEditorProps {
   meta: MetaResponse | null;
@@ -23,65 +25,6 @@ interface CampaignEditorProps {
   pendingRollback?: PendingRollback | null;
   onClearPendingRollback?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-}
-
-interface StreamState {
-  baseline: DraftOffer[];
-  draft: DraftOffer[];
-  validationError: string | null;
-  pushing: boolean;
-  pushError: string | null;
-  pushSuccess: string | null;
-  rollbackNotice: string | null;
-  addQuery: string;
-  selectedToAdd: OfferItem | null;
-  addDropdownOpen: boolean;
-}
-
-function formatFilters(filters: StreamFilterItem[]): string {
-  if (!filters || filters.length === 0) {
-    return "filter by None";
-  }
-  return filters
-    .map((f) => {
-      const vals = Array.isArray(f.payload)
-        ? f.payload.join(", ")
-        : f.payload
-          ? String(f.payload)
-          : "";
-      return `${f.name || "filter"} (${f.mode || "accept"}): ${vals || "—"}`;
-    })
-    .join(" · ");
-}
-
-function toDraftOffers(
-  stream: StreamInfo,
-  previousOffers: DraftOffer[] = []
-): DraftOffer[] {
-  const serverIds = new Set(stream.offers.map((o) => o.offer_id));
-  const current: DraftOffer[] = stream.offers.map((o) => ({
-    offer_id: o.offer_id,
-    name: o.name || `Offer #${o.offer_id}`,
-    share: o.state === "active" ? o.share : 0,
-    pinned: false,
-    removed: o.state !== "active",
-    country: o.country ?? [],
-    removedExternally: Boolean(o.removed_externally),
-  }));
-
-  // Сохраняем ранее известные офферы в текущей сессии, исчезнувшие из Keitaro, как (removed)
-  for (const prev of previousOffers) {
-    if (!serverIds.has(prev.offer_id)) {
-      current.push({
-        ...prev,
-        share: 0,
-        pinned: false,
-        removed: true,
-        removedExternally: true,
-      });
-    }
-  }
-  return current;
 }
 
 /** Редактор существующей кампании: потоки, аудит здоровья, доли и PUSH TO KT. */
@@ -1208,182 +1151,44 @@ export function CampaignEditor({
         )}
 
         {editCampaignOpen && streamsData?.campaign && (
-          <div
-            className="form-grid"
-            style={{
-              marginTop: "1rem",
-              paddingTop: "1rem",
-              borderTop: "1px solid var(--border-subtle)",
-            }}
-          >
-            <div className="field">
-              <label htmlFor="edit-cmp-name">Название кампании</label>
-              <input
-                id="edit-cmp-name"
-                type="text"
-                value={editCmpName}
-                onChange={(e) => setEditCmpName(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="edit-cmp-domain">Домен</label>
-              <select
-                id="edit-cmp-domain"
-                value={editCmpDomainId}
-                onChange={(e) => setEditCmpDomainId(e.target.value)}
-                disabled={!meta}
-              >
-                {meta?.domains.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} (#{d.id})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="edit-cmp-group">Группа</label>
-              <select
-                id="edit-cmp-group"
-                value={editCmpGroupId}
-                onChange={(e) => setEditCmpGroupId(e.target.value)}
-                disabled={!meta}
-              >
-                {meta?.groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} (#{g.id})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="edit-cmp-source">Источник трафика</label>
-              <select
-                id="edit-cmp-source"
-                value={editCmpSourceId}
-                onChange={(e) => setEditCmpSourceId(e.target.value)}
-                disabled={!meta}
-              >
-                {meta?.traffic_sources.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} (#{s.id})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="btn-row field-span-2">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={campaignBusy || !editCmpName.trim()}
-                onClick={() => void handleSaveCampaignMeta()}
-              >
-                {campaignBusy ? "Сохранение…" : "Сохранить параметры"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setEditCampaignOpen(false)}
-              >
-                Отмена
-              </button>
-            </div>
-          </div>
+          <CampaignMetaForm
+            meta={meta}
+            name={editCmpName}
+            domainId={editCmpDomainId}
+            groupId={editCmpGroupId}
+            sourceId={editCmpSourceId}
+            busy={campaignBusy}
+            onNameChange={setEditCmpName}
+            onDomainIdChange={setEditCmpDomainId}
+            onGroupIdChange={setEditCmpGroupId}
+            onSourceIdChange={setEditCmpSourceId}
+            onSave={() => void handleSaveCampaignMeta()}
+            onCancel={() => setEditCampaignOpen(false)}
+          />
         )}
 
         {addStreamOpen && streamsData?.campaign && (
-          <div
-            className="form-grid"
-            style={{
-              marginTop: "1rem",
-              paddingTop: "1rem",
-              borderTop: "1px solid var(--border-subtle)",
+          <NewStreamForm
+            meta={meta}
+            streamType={newStreamType}
+            name={newStreamName}
+            geos={newStreamGeos}
+            redirectUrl={newStreamRedirectUrl}
+            offerId={newStreamOfferId}
+            busy={newStreamBusy}
+            onTypeChange={(val) => {
+              setNewStreamType(val);
+              setNewStreamName(
+                val === "geo_redirect" ? "Geo DE" : "Доп. офферы"
+              );
             }}
-          >
-            <div className="field">
-              <label htmlFor="new-stream-type">Тип нового потока</label>
-              <select
-                id="new-stream-type"
-                value={newStreamType}
-                onChange={(e) => {
-                  const val = e.target.value as "geo_redirect" | "offers";
-                  setNewStreamType(val);
-                  setNewStreamName(
-                    val === "geo_redirect" ? "Geo DE" : "Доп. офферы"
-                  );
-                }}
-              >
-                <option value="geo_redirect">Geo-фильтр + редирект</option>
-                <option value="offers">Поток с оффером</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="new-stream-name">Название потока</label>
-              <input
-                id="new-stream-name"
-                type="text"
-                value={newStreamName}
-                onChange={(e) => setNewStreamName(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="new-stream-geos">
-                GEO-фильтр (ISO через запятую
-                {newStreamType === "offers" ? ", опционально" : ""})
-              </label>
-              <input
-                id="new-stream-geos"
-                type="text"
-                value={newStreamGeos}
-                onChange={(e) => setNewStreamGeos(e.target.value)}
-                placeholder="DE, AT"
-              />
-            </div>
-            {newStreamType === "geo_redirect" ? (
-              <div className="field">
-                <label htmlFor="new-stream-url">URL редиректа</label>
-                <input
-                  id="new-stream-url"
-                  type="url"
-                  value={newStreamRedirectUrl}
-                  onChange={(e) => setNewStreamRedirectUrl(e.target.value)}
-                  placeholder="https://google.com"
-                />
-              </div>
-            ) : (
-              <div className="field">
-                <label htmlFor="new-stream-offer">Стартовый оффер (100%)</label>
-                <select
-                  id="new-stream-offer"
-                  value={newStreamOfferId}
-                  onChange={(e) => setNewStreamOfferId(e.target.value)}
-                  disabled={!meta}
-                >
-                  {meta?.offers.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      #{o.id} · {o.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <div className="btn-row field-span-2">
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={newStreamBusy || !newStreamName.trim()}
-                onClick={() => void handleCreateStream()}
-              >
-                {newStreamBusy ? "Создание…" : "Создать поток"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setAddStreamOpen(false)}
-              >
-                Отмена
-              </button>
-            </div>
-          </div>
+            onNameChange={setNewStreamName}
+            onGeosChange={setNewStreamGeos}
+            onRedirectUrlChange={setNewStreamRedirectUrl}
+            onOfferIdChange={setNewStreamOfferId}
+            onCreate={() => void handleCreateStream()}
+            onCancel={() => setAddStreamOpen(false)}
+          />
         )}
       </section>
 
@@ -1393,492 +1198,74 @@ export function CampaignEditor({
         </section>
       )}
 
-      {streamsData?.streams.map((stream, streamIdx) => {
-        const st = streamStates[stream.id];
-        const isLandings = stream.schema === "landings";
-        const dirty = st ? isStreamDraftDirty(st.draft, st.baseline) : false;
-
-        const visibleOffers = st
-          ? st.draft.filter((o) => showAllOffers || !o.removed)
-          : [];
-        const activeSum = st
-          ? st.draft
-              .filter((o) => !o.removed)
-              .reduce((acc, o) => acc + o.share, 0)
-          : 0;
-
-        const activeOfferIds = new Set(
-          st ? st.draft.filter((o) => !o.removed).map((o) => o.offer_id) : []
-        );
-        const addCandidates = (meta?.offers ?? [])
-          .filter((offer) => {
-            if (activeOfferIds.has(offer.id)) return false;
-            const q = (st?.addQuery ?? "").trim().toLowerCase();
-            if (!q) return true;
-            return (
-              String(offer.id).includes(q) ||
-              offer.name.toLowerCase().includes(q)
-            );
-          })
-          .slice(0, 50);
-
-        return (
-          <section
-            key={stream.id}
-            className={`card ${dirty ? "dirty-card" : ""}`}
-          >
-            <div className="card-head">
-              <div>
-                <div className="btn-row" style={{ marginBottom: "0.375rem" }}>
-                  <span className="status-badge">
-                    {stream.type || "stream"} · {stream.schema || "unknown"}
-                  </span>
-                  <span
-                    className={`status-badge ${
-                      stream.state === "disabled"
-                        ? "status-warning"
-                        : "status-success"
-                    }`}
-                  >
-                    {stream.state === "disabled" ? "Paused" : "Active"}
-                  </span>
-                  <span className="mono-id">stream_id: {stream.id}</span>
-                  {dirty && (
-                    <span className="status-badge status-warning">
-                      Несохранённые изменения
-                    </span>
-                  )}
-                </div>
-                <h2 className="stream-title">
-                  Stream: {stream.name}
-                  {stream.position !== null && stream.position !== undefined
-                    ? ` (#${stream.position})`
-                    : ""}
-                </h2>
-                <p className="muted-copy">{formatFilters(stream.filters)}</p>
-              </div>
-
-              <div className="btn-row">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  title="Поднять поток выше (position)"
-                  disabled={
-                    reorderBusy ||
-                    streamIdx === 0 ||
-                    streamActionBusyId === stream.id
-                  }
-                  onClick={() => void handleMoveStream(streamIdx, -1)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  title="Опустить поток ниже (position)"
-                  disabled={
-                    reorderBusy ||
-                    streamIdx === (streamsData?.streams.length ?? 1) - 1 ||
-                    streamActionBusyId === stream.id
-                  }
-                  onClick={() => void handleMoveStream(streamIdx, 1)}
-                >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={streamActionBusyId === stream.id}
-                  onClick={() => void handleToggleStreamState(stream)}
-                >
-                  {stream.state === "disabled" ? "Включить" : "Пауза"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={streamActionBusyId === stream.id}
-                  onClick={() =>
-                    editingStreamId === stream.id
-                      ? setEditingStreamId(null)
-                      : openStreamEdit(stream)
-                  }
-                >
-                  {editingStreamId === stream.id ? "Скрыть" : "Изменить"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  disabled={streamActionBusyId === stream.id}
-                  onClick={() => void handleDeleteStream(stream)}
-                >
-                  Удалить
-                </button>
-                {isLandings && st && (dirty || st.pushing) && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={
-                        Boolean(st.validationError) ||
-                        st.pushing ||
-                        activeSum !== 100
-                      }
-                      onClick={() => void handlePushToKt(stream.id)}
-                    >
-                      {st.pushing ? "Отправка…" : "PUSH TO KT"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={st.pushing}
-                      onClick={() => handleCancelDraft(stream.id)}
-                    >
-                      CANCEL
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {editingStreamId === stream.id && (
-              <div
-                className="form-grid"
-                style={{
-                  marginBottom: "1rem",
-                  paddingBottom: "1rem",
-                  borderBottom: "1px solid var(--border-subtle)",
-                }}
-              >
-                <div className="field">
-                  <label htmlFor={`stream-name-${stream.id}`}>
-                    Название потока
-                  </label>
-                  <input
-                    id={`stream-name-${stream.id}`}
-                    type="text"
-                    value={editStreamName}
-                    onChange={(e) => setEditStreamName(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor={`stream-geos-${stream.id}`}>
-                    GEO-фильтр (ISO через запятую, пусто — убрать)
-                  </label>
-                  <input
-                    id={`stream-geos-${stream.id}`}
-                    type="text"
-                    value={editStreamGeos}
-                    onChange={(e) => setEditStreamGeos(e.target.value)}
-                    placeholder="DE, AT"
-                  />
-                </div>
-                {!isLandings && (
-                  <div className="field field-span-2">
-                    <label htmlFor={`stream-url-${stream.id}`}>
-                      URL редиректа
-                    </label>
-                    <input
-                      id={`stream-url-${stream.id}`}
-                      type="url"
-                      value={editStreamRedirectUrl}
-                      onChange={(e) => setEditStreamRedirectUrl(e.target.value)}
-                    />
-                  </div>
-                )}
-                <div className="btn-row field-span-2">
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={
-                      streamActionBusyId === stream.id ||
-                      !editStreamName.trim()
-                    }
-                    onClick={() => void handleSaveStreamEdit(stream)}
-                  >
-                    Сохранить поток
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setEditingStreamId(null)}
-                  >
-                    Отмена
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {!isLandings ? (
-              <div className="url-box">
-                <span className="muted-copy">
-                  Действие ({stream.action_type || "redirect"}):
-                </span>
-                <code>{stream.action_payload || "—"}</code>
-              </div>
-            ) : st ? (
-              <div className="stack">
-                {st.rollbackNotice && (
-                  <div className="alert alert-warning" role="status">
-                    {st.rollbackNotice}
-                  </div>
-                )}
-                {st.validationError && (
-                  <div className="alert alert-danger" role="alert">
-                    {st.validationError}
-                  </div>
-                )}
-                {st.pushError && (
-                  <div className="alert alert-danger" role="alert">
-                    <strong>Ошибка PUSH TO KT:</strong> {st.pushError}.
-                    Черновик сохранён.
-                  </div>
-                )}
-                {st.pushSuccess && (
-                  <div className="alert alert-success" role="status">
-                    {st.pushSuccess}
-                  </div>
-                )}
-
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Offer</th>
-                        <th style={{ width: "10.625rem" }}>
-                          Share (сумма: {activeSum}%)
-                        </th>
-                        <th style={{ width: "8.75rem" }}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleOffers.length === 0 ? (
-                        <tr>
-                          <td colSpan={3} className="muted-copy">
-                            Нет отображаемых офферов.
-                          </td>
-                        </tr>
-                      ) : (
-                        visibleOffers.map((offer) => (
-                            <tr
-                              key={offer.offer_id}
-                              className={offer.removed ? "row-removed" : ""}
-                            >
-                              <td>
-                                <div className="offer-cell">
-                                  <span className="mono-id">
-                                    #{offer.offer_id}
-                                  </span>
-                                  <span>{offer.name}</span>
-                                  {offer.removed && (
-                                    <span className="tag">(removed)</span>
-                                  )}
-                                  {offer.removed && offer.removedExternally && (
-                                    <span className="status-badge status-warning">
-                                      удалён в KT
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td>
-                                <div className="share-cell">
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    max={100}
-                                    disabled={offer.removed || st.pushing}
-                                    aria-label={`Доля для оффера ${offer.name}`}
-                                    className="share-input"
-                                    value={offer.share}
-                                    onChange={(e) =>
-                                      handleShareChange(
-                                        stream.id,
-                                        offer.offer_id,
-                                        e.target.value
-                                      )
-                                    }
-                                  />
-                                  <span className="muted-copy">%</span>
-                                  <button
-                                    type="button"
-                                    disabled={offer.removed || st.pushing}
-                                    aria-label={
-                                      offer.pinned
-                                        ? `Открепить долю ${offer.name}`
-                                        : `Закрепить долю ${offer.name}`
-                                    }
-                                    title={
-                                      offer.pinned
-                                        ? "Доля закреплена (Pin)"
-                                        : "Закрепить долю (Pin)"
-                                    }
-                                    aria-pressed={offer.pinned}
-                                    className={`pin-btn ${
-                                      offer.pinned ? "pinned" : ""
-                                    }`}
-                                    onClick={() =>
-                                      handleTogglePin(stream.id, offer.offer_id)
-                                    }
-                                  >
-                                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                                      <path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-                                    </svg>
-                                  </button>
-                                </div>
-                              </td>
-                              <td>
-                                {offer.removed ? (
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    disabled={st.pushing}
-                                    onClick={() =>
-                                      handleBringBackOffer(
-                                        stream.id,
-                                        offer.offer_id
-                                      )
-                                    }
-                                  >
-                                    BRING BACK
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="btn btn-danger btn-sm"
-                                    disabled={st.pushing}
-                                    onClick={() =>
-                                      handleRemoveOffer(
-                                        stream.id,
-                                        offer.offer_id
-                                      )
-                                    }
-                                  >
-                                    REMOVE
-                                  </button>
-                                )}
-                              </td>
-                            </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="add-offer-row">
-                  <div className="autocomplete" style={{ flex: 1 }}>
-                    <input
-                      type="text"
-                      className="inline-input"
-                      placeholder="Поиск оффера по ID или названию для добавления…"
-                      aria-label="Поиск оффера для добавления в поток"
-                      disabled={st.pushing}
-                      value={st.addQuery}
-                      onFocus={() => {
-                        if (st.pushing) return;
-                        setStreamStates((prev) => ({
-                          ...prev,
-                          [stream.id]: {
-                            ...prev[stream.id],
-                            addDropdownOpen: true,
-                          },
-                        }));
-                      }}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setStreamStates((prev) => ({
-                          ...prev,
-                          [stream.id]: {
-                            ...prev[stream.id],
-                            addQuery: val,
-                            selectedToAdd: null,
-                            addDropdownOpen: true,
-                          },
-                        }));
-                      }}
-                    />
-                    {st.addDropdownOpen && !st.pushing && meta && (
-                      <ul className="autocomplete-list" role="listbox">
-                        {addCandidates.length === 0 ? (
-                          <li className="autocomplete-empty">
-                            Подходящие офферы не найдены
-                          </li>
-                        ) : (
-                          addCandidates.map((offer) => (
-                            <li key={offer.id}>
-                              <button
-                                type="button"
-                                className="autocomplete-item"
-                                onClick={() =>
-                                  setStreamStates((prev) => ({
-                                    ...prev,
-                                    [stream.id]: {
-                                      ...prev[stream.id],
-                                      selectedToAdd: offer,
-                                      addQuery: `[${offer.id}] ${offer.name}`,
-                                      addDropdownOpen: false,
-                                    },
-                                  }))
-                                }
-                              >
-                                <span className="mono-id">#{offer.id}</span>
-                                <span className="offer-title">
-                                  {offer.name}
-                                </span>
-                              </button>
-                            </li>
-                          ))
-                        )}
-                      </ul>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={!st.selectedToAdd || st.pushing}
-                    onClick={() => handleAddOffer(stream.id)}
-                  >
-                    ADD
-                  </button>
-                </div>
-
-                <div className="btn-row" style={{ flexWrap: "wrap" }}>
-                  <select
-                    aria-label="Применить пресет сплита"
-                    value=""
-                    disabled={st.pushing || splitPresets.length === 0}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        handleApplySplitPreset(stream.id, e.target.value);
-                      }
-                    }}
-                  >
-                    <option value="">
-                      {splitPresets.length === 0
-                        ? "Нет сохранённых пресетов сплита"
-                        : "Применить пресет сплита…"}
-                    </option>
-                    {splitPresets.map((preset) => (
-                      <option key={preset.id} value={preset.id}>
-                        {preset.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={splitPresetBusy || st.pushing || activeSum !== 100}
-                    onClick={() => void handleSaveSplitPreset(stream)}
-                  >
-                    Сохранить сплит как пресет
-                  </button>
-                  <span className="muted-copy" style={{ fontSize: "0.78rem" }}>
-                    Хоткеи: Cmd/Ctrl+S — PUSH TO KT · Esc — CANCEL
-                  </span>
-                </div>
-              </div>
-            ) : null}
-          </section>
-        );
-      })}
+      {streamsData?.streams.map((stream, streamIdx) => (
+        <StreamCard
+          key={stream.id}
+          stream={stream}
+          streamIdx={streamIdx}
+          totalStreams={streamsData.streams.length}
+          streamState={streamStates[stream.id]}
+          meta={meta}
+          showAllOffers={showAllOffers}
+          reorderBusy={reorderBusy}
+          streamActionBusyId={streamActionBusyId}
+          editingStreamId={editingStreamId}
+          editStreamName={editStreamName}
+          editStreamGeos={editStreamGeos}
+          editStreamRedirectUrl={editStreamRedirectUrl}
+          splitPresets={splitPresets}
+          splitPresetBusy={splitPresetBusy}
+          onMoveStream={(idx, delta) => void handleMoveStream(idx, delta)}
+          onToggleStreamState={(s) => void handleToggleStreamState(s)}
+          onOpenStreamEdit={openStreamEdit}
+          onCancelStreamEdit={() => setEditingStreamId(null)}
+          onEditStreamNameChange={setEditStreamName}
+          onEditStreamGeosChange={setEditStreamGeos}
+          onEditStreamRedirectUrlChange={setEditStreamRedirectUrl}
+          onSaveStreamEdit={(s) => void handleSaveStreamEdit(s)}
+          onDeleteStream={(s) => void handleDeleteStream(s)}
+          onPushToKt={(sid) => void handlePushToKt(sid)}
+          onCancelDraft={handleCancelDraft}
+          onShareChange={handleShareChange}
+          onTogglePin={handleTogglePin}
+          onBringBackOffer={handleBringBackOffer}
+          onRemoveOffer={handleRemoveOffer}
+          onAddQueryFocus={(sid) =>
+            setStreamStates((prev) => ({
+              ...prev,
+              [sid]: {
+                ...prev[sid],
+                addDropdownOpen: true,
+              },
+            }))
+          }
+          onAddQueryChange={(sid, val) =>
+            setStreamStates((prev) => ({
+              ...prev,
+              [sid]: {
+                ...prev[sid],
+                addQuery: val,
+                selectedToAdd: null,
+                addDropdownOpen: true,
+              },
+            }))
+          }
+          onSelectOfferToAdd={(sid, offer) =>
+            setStreamStates((prev) => ({
+              ...prev,
+              [sid]: {
+                ...prev[sid],
+                selectedToAdd: offer,
+                addQuery: `[${offer.id}] ${offer.name}`,
+                addDropdownOpen: false,
+              },
+            }))
+          }
+          onAddOffer={handleAddOffer}
+          onApplySplitPreset={handleApplySplitPreset}
+          onSaveSplitPreset={(s) => void handleSaveSplitPreset(s)}
+        />
+      ))}
     </div>
   );
 }

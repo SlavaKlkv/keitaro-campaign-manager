@@ -84,22 +84,35 @@ describe("api client runtime headers and error handling", () => {
       vi
         .fn()
         .mockResolvedValueOnce(
-          new Response(JSON.stringify({ detail: "Требуется вход" }), {
-            status: 401,
-          })
+          new Response(
+            JSON.stringify({
+              detail: "Требуется вход",
+              code: "unauthorized",
+              request_id: "req-401",
+            }),
+            {
+              status: 401,
+              headers: { "X-Request-ID": "req-401" },
+            }
+          )
         )
         .mockResolvedValueOnce(
           new Response(
             JSON.stringify({
               detail: [{ msg: "Поле обязательно" }, { loc: ["body"] }],
+              code: "validation_error",
+              request_id: "req-422",
             }),
             { status: 422 }
           )
         )
         .mockResolvedValueOnce(
           new Response(
-            JSON.stringify({ detail: { message: "Внешняя ошибка" } }),
-            { status: 502 }
+            JSON.stringify({
+              detail: { message: "Внешняя ошибка" },
+              code: "keitaro_error",
+            }),
+            { status: 502, headers: { "X-Request-ID": "req-502" } }
           )
         )
         .mockResolvedValueOnce(new Response("not-json", { status: 500 }))
@@ -109,6 +122,8 @@ describe("api client runtime headers and error handling", () => {
       expect.objectContaining<Partial<ApiError>>({
         status: 401,
         message: "Требуется вход",
+        code: "unauthorized",
+        requestId: "req-401",
       })
     );
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
@@ -116,16 +131,21 @@ describe("api client runtime headers and error handling", () => {
     await expect(api.getMeta(true)).rejects.toMatchObject({
       status: 422,
       message: 'Поле обязательно; {"loc":["body"]}',
+      code: "validation_error",
+      requestId: "req-422",
     });
 
     await expect(api.listCampaigns(10, 0)).rejects.toMatchObject({
       status: 502,
       message: "Внешняя ошибка",
+      code: "keitaro_error",
+      requestId: "req-502",
     });
 
     await expect(api.getCampaignsHealth()).rejects.toMatchObject({
       status: 500,
       message: "Ошибка запроса (500)",
+      code: undefined,
     });
   });
 });

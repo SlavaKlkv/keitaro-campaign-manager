@@ -36,13 +36,22 @@ import type {
   UpdateStreamOffersResponse,
 } from "../types";
 
-/** Ошибка API с понятным текстом и HTTP-кодом. */
+/** Ошибка API с понятным текстом, HTTP-кодом, машинным кодом и requestId. */
 export class ApiError extends Error {
   status: number;
+  code?: string;
+  requestId?: string;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    requestId?: string
+  ) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.requestId = requestId;
   }
 }
 
@@ -155,8 +164,17 @@ async function rawFetch(url: string, init?: RequestInit): Promise<Response> {
 
   if (!response.ok) {
     let message = `Ошибка запроса (${response.status})`;
+    let code: string | undefined;
+    let requestId: string | undefined =
+      response.headers?.get("X-Request-ID") ?? undefined;
     try {
       const data = await response.json();
+      if (typeof data?.code === "string") {
+        code = data.code;
+      }
+      if (typeof data?.request_id === "string") {
+        requestId = data.request_id;
+      }
       if (typeof data?.detail === "string") {
         message = data.detail;
       } else if (Array.isArray(data?.detail)) {
@@ -169,7 +187,7 @@ async function rawFetch(url: string, init?: RequestInit): Promise<Response> {
     } catch {
       /* Оставляем сообщение по умолчанию */
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, code, requestId);
   }
 
   return response;

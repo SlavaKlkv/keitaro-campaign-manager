@@ -5,69 +5,72 @@ interface ErrorBoundaryProps {
 }
 
 interface ErrorBoundaryState {
-  error: Error | null;
+  hasError: boolean;
+  errorMessage: string;
 }
 
-/** Предохранитель от необработанных ошибок рендера React в стиле дизайн-системы. */
+/** Глобальный перехватчик ошибок рендера React с возможностью перезагрузки. */
 export class ErrorBoundary extends Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = { error: null };
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false, errorMessage: "" };
+  }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { error };
+    return {
+      hasError: true,
+      errorMessage: error.message || "Неизвестная ошибка интерфейса",
+    };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error("Ошибка рендера приложения:", error, info);
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error("ErrorBoundary caught an error:", error, info);
   }
-
-  private handleReset = (): void => {
-    this.setState({ error: null });
-  };
 
   private handleReload = (): void => {
     window.location.reload();
   };
 
-  render(): ReactNode {
-    if (!this.state.error) {
-      return this.props.children;
+  override render(): ReactNode {
+    if (this.state.hasError) {
+      return (
+        <div className="app-shell">
+          <main className="main-container">
+            <section className="card" role="alert">
+              <div className="card-head">
+                <div>
+                  <p className="eyebrow">Ошибка рендеринга</p>
+                  <h2>Произошла ошибка интерфейса</h2>
+                </div>
+              </div>
+              <p className="muted mb-md">{this.state.errorMessage}</p>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={this.handleReload}
+                >
+                  Перезагрузить
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() =>
+                    this.setState({ hasError: false, errorMessage: "" })
+                  }
+                >
+                  Попробовать продолжить
+                </button>
+              </div>
+            </section>
+          </main>
+        </div>
+      );
     }
 
-    return (
-      <div className="app-shell">
-        <main className="main-container">
-          <section className="card" role="alert">
-            <div className="card-head">
-              <div>
-                <p className="eyebrow">Сбой интерфейса</p>
-                <h2>Произошла непредвиденная ошибка</h2>
-              </div>
-            </div>
-            <div className="alert alert-danger mb-md">
-              <span>{this.state.error.message || "Неизвестная ошибка рендера"}</span>
-            </div>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={this.handleReload}
-              >
-                Перезагрузить страницу
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={this.handleReset}
-              >
-                Сбросить состояние
-              </button>
-            </div>
-          </section>
-        </main>
-      </div>
-    );
+    return this.props.children;
   }
 }

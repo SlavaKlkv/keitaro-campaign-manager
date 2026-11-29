@@ -1,0 +1,205 @@
+import { useEffect, useState } from "react";
+import { api } from "../../api/client";
+import type {
+  BulkDomainSwapApplyResponse,
+  BulkDomainSwapPreviewResponse,
+  MetaResponse,
+} from "../../types";
+
+interface BulkDomainSwapTabProps {
+  meta: MetaResponse | null;
+  onReloadCampaigns: () => Promise<void>;
+}
+
+/** Вкладка массовой замены паркованного домена у кампаний. */
+export function BulkDomainSwapTab({
+  meta,
+  onReloadCampaigns,
+}: BulkDomainSwapTabProps) {
+  const [srcDomainId, setSrcDomainId] = useState<string>("");
+  const [dstDomainId, setDstDomainId] = useState<string>("");
+  const [domainBusy, setDomainBusy] = useState(false);
+  const [domainError, setDomainError] = useState<string | null>(null);
+  const [domainPreview, setDomainPreview] =
+    useState<BulkDomainSwapPreviewResponse | null>(null);
+  const [domainResult, setDomainResult] =
+    useState<BulkDomainSwapApplyResponse | null>(null);
+
+  useEffect(() => {
+    if (!meta) return;
+    if (!srcDomainId && meta.domains.length > 0) {
+      setSrcDomainId(String(meta.domains[0].id));
+    }
+    if (!dstDomainId && meta.domains.length > 1) {
+      setDstDomainId(String(meta.domains[1].id));
+    } else if (!dstDomainId && meta.domains.length > 0) {
+      setDstDomainId(String(meta.domains[0].id));
+    }
+  }, [meta, srcDomainId, dstDomainId]);
+
+  const handlePreviewDomainSwap = async () => {
+    setDomainBusy(true);
+    setDomainError(null);
+    setDomainPreview(null);
+    setDomainResult(null);
+    try {
+      const res = await api.previewBulkDomainSwap({
+        source_domain_id: Number(srcDomainId),
+        target_domain_id: Number(dstDomainId),
+      });
+      setDomainPreview(res);
+    } catch (err) {
+      setDomainError(
+        err instanceof Error ? err.message : "Ошибка предпросмотра смены домена"
+      );
+    } finally {
+      setDomainBusy(false);
+    }
+  };
+
+  const handleApplyDomainSwap = async () => {
+    setDomainBusy(true);
+    setDomainError(null);
+    try {
+      const res = await api.applyBulkDomainSwap({
+        source_domain_id: Number(srcDomainId),
+        target_domain_id: Number(dstDomainId),
+      });
+      setDomainResult(res);
+      setDomainPreview(null);
+      void onReloadCampaigns();
+    } catch (err) {
+      setDomainError(
+        err instanceof Error ? err.message : "Ошибка применения смены домена"
+      );
+    } finally {
+      setDomainBusy(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div>
+          <p className="eyebrow">Замена паркованного домена</p>
+          <h2 className="page-title">Bulk Domain Swap</h2>
+          <p className="muted-copy">
+            Переключает все кампании со старого или забаненного домена на новый
+            через <code>PUT /campaigns/&#123;id&#125;</code>.
+          </p>
+        </div>
+      </div>
+
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="swap-src-domain">Исходный домен</label>
+          <select
+            id="swap-src-domain"
+            value={srcDomainId}
+            onChange={(e) => setSrcDomainId(e.target.value)}
+            disabled={!meta}
+          >
+            {meta?.domains.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name} (#{d.id})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="swap-dst-domain">Целевой домен</label>
+          <select
+            id="swap-dst-domain"
+            value={dstDomainId}
+            onChange={(e) => setDstDomainId(e.target.value)}
+            disabled={!meta}
+          >
+            {meta?.domains.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name} (#{d.id})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="btn-row" style={{ marginTop: "1rem" }}>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={domainBusy || !srcDomainId || !dstDomainId}
+          onClick={() => void handlePreviewDomainSwap()}
+        >
+          {domainBusy ? "Расчёт…" : "Предпросмотр"}
+        </button>
+        {domainPreview && domainPreview.affected_campaigns.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={domainBusy}
+            onClick={() => void handleApplyDomainSwap()}
+          >
+            Заменить домен ({domainPreview.affected_campaigns.length} камп.)
+          </button>
+        )}
+      </div>
+
+      {domainError && (
+        <div
+          className="alert alert-danger"
+          style={{ marginTop: "0.875rem" }}
+          role="alert"
+        >
+          {domainError}
+        </div>
+      )}
+
+      {domainPreview && (
+        <div className="stack" style={{ marginTop: "1rem" }}>
+          {domainPreview.affected_campaigns.length === 0 ? (
+            <p className="muted-copy">
+              Кампаний на выбранном домене не найдено.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Кампания</th>
+                    <th>Старый домен</th>
+                    <th>Новый домен</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {domainPreview.affected_campaigns.map((item) => (
+                    <tr key={item.campaign_id}>
+                      <td>
+                        #{item.campaign_id} · {item.campaign_name}
+                      </td>
+                      <td>{item.old_domain_name || "—"}</td>
+                      <td>
+                        <strong>{item.new_domain_name}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {domainResult && (
+        <div
+          className="alert alert-success"
+          style={{ marginTop: "1rem" }}
+          role="status"
+        >
+          Домен заменён у {domainResult.succeeded} из {domainResult.total}{" "}
+          кампаний (ошибок: {domainResult.failed}).
+        </div>
+      )}
+    </section>
+  );
+}

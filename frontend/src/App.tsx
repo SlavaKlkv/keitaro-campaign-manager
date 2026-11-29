@@ -25,6 +25,46 @@ import type {
 
 type ActiveTab = "creator" | "editor" | "bulk" | "references" | "logs";
 
+const VALID_TABS: readonly ActiveTab[] = [
+  "creator",
+  "editor",
+  "bulk",
+  "references",
+  "logs",
+];
+const TAB_STORAGE_KEY = "kcm-active-tab";
+
+function readInitialTab(): ActiveTab {
+  if (typeof window === "undefined") {
+    return "creator";
+  }
+  const param = new URLSearchParams(window.location.search).get("tab");
+  if (param && (VALID_TABS as readonly string[]).includes(param)) {
+    return param as ActiveTab;
+  }
+  try {
+    const saved = window.localStorage.getItem(TAB_STORAGE_KEY);
+    if (saved && (VALID_TABS as readonly string[]).includes(saved)) {
+      return saved as ActiveTab;
+    }
+  } catch {
+    /* Игнорируем недоступность localStorage */
+  }
+  return "creator";
+}
+
+function readInitialCampaignId(): number | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const raw = new URLSearchParams(window.location.search).get("campaign");
+  if (!raw) {
+    return null;
+  }
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 interface HealthState {
   status: string;
   database: string;
@@ -33,9 +73,9 @@ interface HealthState {
 
 /** Главный компонент приложения с навигацией и загрузкой справочников Keitaro. */
 export function App() {
-  const [tab, setTab] = useState<ActiveTab>("creator");
+  const [tab, setTab] = useState<ActiveTab>(() => readInitialTab());
   const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(
-    null
+    () => readInitialCampaignId()
   );
   const [pendingRollback, setPendingRollback] =
     useState<PendingRollback | null>(null);
@@ -77,6 +117,29 @@ export function App() {
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [editorDirty]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(TAB_STORAGE_KEY, tab);
+    } catch {
+      /* Игнорируем недоступность localStorage */
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (tab === "creator") {
+      params.delete("tab");
+    } else {
+      params.set("tab", tab);
+    }
+    if (tab === "editor" && selectedCampaignId !== null) {
+      params.set("campaign", String(selectedCampaignId));
+    } else {
+      params.delete("campaign");
+    }
+    const qs = params.toString();
+    const nextUrl =
+      window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash;
+    window.history.replaceState(null, "", nextUrl);
+  }, [tab, selectedCampaignId]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => setAuthRequired(true));
