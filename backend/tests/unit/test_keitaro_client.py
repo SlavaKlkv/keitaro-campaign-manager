@@ -103,14 +103,52 @@ async def test_client_extracts_upstream_error_message() -> None:
 
 
 async def test_client_handles_timeout() -> None:
-    """Таймаут запроса преобразуется в KeitaroError с кодом 504."""
+    """Исчерпание ретраев по таймауту GET преобразуется в KeitaroError с кодом 504."""
 
     def timeout_handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("timed out", request=request)
 
-    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(timeout_handler)) as client:
+    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(timeout_handler), max_retries=1) as client:
         with pytest.raises(KeitaroError) as exc_info:
             await client.list_campaigns()
+    assert exc_info.value.status_code == 504
+    assert exc_info.value.code == "keitaro_timeout"
+
+
+async def test_client_retries_idempotent_get_on_timeout() -> None:
+    """Идемпотентные GET повторяются после ReadTimeout и возвращают успешный ответ."""
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(200, json=[{"id": 1, "name": "Camp 1"}])
+
+    async with KeitaroClient(
+        _make_settings(), transport=httpx.MockTransport(handler), max_retries=2, retry_backoff_seconds=0.0
+    ) as client:
+        result = await client.list_campaigns()
+
+    assert attempts == 2
+    assert result == [{"id": 1, "name": "Camp 1"}]
+
+
+async def test_client_does_not_retry_post_on_timeout() -> None:
+    """POST/PUT/DELETE не ретраятся при таймауте, чтобы не дублировать мутации."""
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(handler), max_retries=2) as client:
+        with pytest.raises(KeitaroError) as exc_info:
+            await client.create_campaign({"name": "Camp"})
+
+    assert attempts == 1
     assert exc_info.value.status_code == 504
 
 
@@ -120,7 +158,7 @@ async def test_client_handles_network_error() -> None:
     def network_handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)
 
-    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(network_handler)) as client:
+    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(network_handler), max_retries=0) as client:
         with pytest.raises(KeitaroError) as exc_info:
             await client.list_domains()
     assert exc_info.value.status_code == 502
