@@ -10,6 +10,7 @@ import { NewStreamForm } from "./editor/NewStreamForm";
 import { StreamCard } from "./editor/StreamCard";
 import { useCampaignWorkspace } from "./editor/useCampaignWorkspace";
 import { useStreamDrafts } from "./editor/useStreamDrafts";
+import { FlashAlert } from "./FlashAlert";
 
 interface CampaignEditorProps {
   meta: MetaResponse | null;
@@ -88,7 +89,9 @@ export function CampaignEditor({
     streamsError,
     campaignBusy,
     campaignActionError,
+    setCampaignActionError,
     campaignActionSuccess,
+    setCampaignActionSuccess,
     editCampaignOpen,
     setEditCampaignOpen,
     editCmpName,
@@ -348,23 +351,21 @@ export function CampaignEditor({
         )}
 
         {campaignActionError && (
-          <div
-            className="alert alert-danger"
+          <FlashAlert
+            variant="danger"
+            message={campaignActionError}
+            onDismiss={() => setCampaignActionError(null)}
             style={{ marginTop: "0.875rem" }}
-            role="alert"
-          >
-            {campaignActionError}
-          </div>
+          />
         )}
 
         {campaignActionSuccess && (
-          <div
-            className="alert alert-success"
+          <FlashAlert
+            variant="success"
+            message={campaignActionSuccess}
+            onDismiss={() => setCampaignActionSuccess(null)}
             style={{ marginTop: "0.875rem" }}
-            role="status"
-          >
-            {campaignActionSuccess}
-          </div>
+          />
         )}
 
         {editCampaignOpen && streamsData?.campaign && (
