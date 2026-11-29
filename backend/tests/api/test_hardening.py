@@ -18,17 +18,6 @@ from app.main import app
 from app.models import StreamOfferSnapshot
 
 
-@pytest.fixture()
-def demo_api_client(api_client: TestClient) -> TestClient:
-    """TestClient с принудительно подключённым DemoKeitaroClient."""
-
-    async def _override_keitaro() -> AsyncGenerator[DemoKeitaroClient]:
-        yield get_demo_keitaro_client()
-
-    app.dependency_overrides[get_keitaro_client] = _override_keitaro
-    return api_client
-
-
 def test_request_id_and_security_headers(demo_api_client: TestClient) -> None:
     """Middleware проставляет X-Request-ID (или сохраняет переданный) и security-заголовки."""
     resp_auto = demo_api_client.get("/health")

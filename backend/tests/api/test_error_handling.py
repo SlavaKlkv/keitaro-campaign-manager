@@ -174,3 +174,22 @@ def test_basic_auth_ignores_spoofed_x_actor_header(
         assert items[0]["actor"] == "lead"
     finally:
         get_settings.cache_clear()
+
+
+def test_basic_auth_protection(demo_api_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """При заданных AUTH_USERNAME и AUTH_PASSWORD эндпоинты /api/v1/* требуют Basic Auth, /health открыт."""
+    monkeypatch.setenv("AUTH_USERNAME", "lead")
+    monkeypatch.setenv("AUTH_PASSWORD", "secret123")
+    get_settings.cache_clear()
+    try:
+        assert demo_api_client.get("/health").status_code == 200
+        assert demo_api_client.get("/api/v1/meta").status_code == 401
+
+        token = base64.b64encode(b"lead:secret123").decode("ascii")
+        authed = demo_api_client.get(
+            "/api/v1/meta",
+            headers={"Authorization": f"Basic {token}"},
+        )
+        assert authed.status_code == 200
+    finally:
+        get_settings.cache_clear()

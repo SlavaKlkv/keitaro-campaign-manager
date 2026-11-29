@@ -1,94 +1,6 @@
-"""API-тесты Этапа 8: статусы кампаний/потоков, редактирование, потоки, инспектор, смена домена, уборка."""
-
-from collections.abc import AsyncGenerator
+"""API-тесты CRUD потоков."""
 
 from fastapi.testclient import TestClient
-import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.demo_keitaro import DemoKeitaroClient, get_demo_keitaro_client
-from app.deps import get_keitaro_client
-from app.main import app
-from app.models import OperationLog
-
-
-@pytest.fixture()
-def demo_api_client(api_client: TestClient) -> TestClient:
-    """TestClient с принудительно подключённым in-memory DemoKeitaroClient."""
-
-    async def _override_keitaro() -> AsyncGenerator[DemoKeitaroClient]:
-        yield get_demo_keitaro_client()
-
-    app.dependency_overrides[get_keitaro_client] = _override_keitaro
-    return api_client
-
-
-async def test_campaign_enable_disable_and_bulk_state(demo_api_client: TestClient, db_session: AsyncSession) -> None:
-    """Проверяет одиночное и массовое включение/паузу кампаний с записью в журнал."""
-    res_disable = demo_api_client.post("/api/v1/campaigns/101/disable")
-    assert res_disable.status_code == 200
-    assert res_disable.json()["state"] == "disabled"
-
-    res_enable = demo_api_client.post("/api/v1/campaigns/101/enable")
-    assert res_enable.status_code == 200
-    assert res_enable.json()["state"] == "active"
-
-    res_bulk = demo_api_client.post(
-        "/api/v1/campaigns/bulk-state",
-        json={"campaign_ids": [101, 102, 999999], "action": "disable"},
-    )
-    assert res_bulk.status_code == 200
-    body = res_bulk.json()
-    assert body["total"] == 3
-    assert body["succeeded"] == 2
-    assert body["failed"] == 1
-
-    logs = (await db_session.scalars(select(OperationLog))).all()
-    ops = {row.operation for row in logs}
-    assert {"campaign.disable", "campaign.enable", "bulk.campaign.disable"}.issubset(ops)
-
-
-def test_update_campaign_and_bulk_domain_swap(demo_api_client: TestClient) -> None:
-    """Проверяет PUT /api/v1/campaigns/{id} и предпросмотр/применение Bulk Domain Swap."""
-    bad = demo_api_client.put("/api/v1/campaigns/101", json={})
-    assert bad.status_code == 422
-
-    upd = demo_api_client.put(
-        "/api/v1/campaigns/101",
-        json={"name": "demo_RO_updated", "domain_id": 11, "group_id": 22},
-    )
-    assert upd.status_code == 200
-    upd_data = upd.json()
-    assert upd_data["name"] == "demo_RO_updated"
-    assert upd_data["domain_id"] == 11
-    assert upd_data["group_id"] == 22
-
-    same_domain = demo_api_client.post(
-        "/api/v1/campaigns/bulk-domain-swap/preview",
-        json={"source_domain_id": 10, "target_domain_id": 10},
-    )
-    assert same_domain.status_code == 422
-
-    preview = demo_api_client.post(
-        "/api/v1/campaigns/bulk-domain-swap/preview",
-        json={"source_domain_id": 10, "target_domain_id": 11},
-    )
-    assert preview.status_code == 200
-    affected = preview.json()["affected_campaigns"]
-    # Кампания #101 уже на домене 11, поэтому осталась только #102
-    assert [item["campaign_id"] for item in affected] == [102]
-
-    apply_res = demo_api_client.post(
-        "/api/v1/campaigns/bulk-domain-swap/apply",
-        json={"source_domain_id": 10, "target_domain_id": 11},
-    )
-    assert apply_res.status_code == 200
-    assert apply_res.json()["succeeded"] == 1
-
-    campaigns = demo_api_client.get("/api/v1/campaigns").json()
-    cmp_102 = next(c for c in campaigns if c["id"] == 102)
-    assert cmp_102["domain_id"] == 11
 
 
 def test_stream_crud_enable_disable(demo_api_client: TestClient) -> None:
@@ -144,78 +56,26 @@ def test_stream_crud_enable_disable(demo_api_client: TestClient) -> None:
     assert deleted.json()["deleted"] is True
 
 
-def test_offer_usage_inspector_and_bulk_cleanup(demo_api_client: TestClient) -> None:
-    """Проверяет инспектор использования оффера и массовую уборку кампаний по префиксу."""
-    usage = demo_api_client.get("/api/v1/offers/18001/usage")
-    assert usage.status_code == 200
-    data = usage.json()
-    assert data["offer"]["id"] == 18001
-    assert data["total_campaigns"] == 2
-    assert data["total_streams"] == 2
-    assert {u["campaign_id"] for u in data["usages"]} == {101, 102}
+def test_reorder_campaign_streams(demo_api_client: TestClient) -> None:
+    """Проверяет изменение порядка потоков (position) через PUT /api/v1/campaigns/{id}/streams/reorder."""
+    initial = demo_api_client.get("/api/v1/campaigns/101/streams").json()["streams"]
+    ids_reversed = [s["id"] for s in reversed(initial)]
 
-    not_found = demo_api_client.get("/api/v1/offers/999999/usage")
-    assert not_found.status_code == 404
-
-    preview = demo_api_client.post("/api/v1/campaigns/bulk-cleanup/preview", json={"prefix": "demo_RO"})
-    assert preview.status_code == 200
-    matched = preview.json()["matched_campaigns"]
-    assert [m["campaign_id"] for m in matched] == [101]
-
-    # Защита по префиксу: даже если передать 102 вручную, удалится только подходящая под префикс #101
-    apply_res = demo_api_client.post(
-        "/api/v1/campaigns/bulk-cleanup/apply",
-        json={"prefix": "demo_RO", "campaign_ids": [101, 102]},
+    resp = demo_api_client.put(
+        "/api/v1/campaigns/101/streams/reorder",
+        json={"stream_ids": ids_reversed},
     )
-    assert apply_res.status_code == 200
-    assert apply_res.json()["succeeded"] == 1
+    assert resp.status_code == 200
+    assert resp.json()["stream_ids"] == ids_reversed
 
-    remaining_ids = [c["id"] for c in demo_api_client.get("/api/v1/campaigns").json()]
-    assert 101 not in remaining_ids
-    assert 102 in remaining_ids
-
-
-def test_get_offer_detail_and_not_found(demo_api_client: TestClient) -> None:
-    """Проверяет GET /api/v1/offers/{offer_id}: успешное чтение, ошибку Keitaro и пустой ответ (404)."""
-    ok_resp = demo_api_client.get("/api/v1/offers/18001")
-    assert ok_resp.status_code == 200
-    offer = ok_resp.json()
-    assert offer["id"] == 18001
-    assert offer["name"] == "18001 Oxys Cream RO"
-    assert offer["country"] == ["RO"]
-    assert offer["state"] == "active"
-
-    missing_resp = demo_api_client.get("/api/v1/offers/999999")
-    assert missing_resp.status_code == 502
-
-    class EmptyOfferClient(DemoKeitaroClient):
-        async def get_offer(self, offer_id: int) -> dict[str, object]:
-            return {}
-
-    async def _override_empty() -> AsyncGenerator[EmptyOfferClient]:
-        yield EmptyOfferClient()
-
-    app.dependency_overrides[get_keitaro_client] = _override_empty
-    empty_resp = demo_api_client.get("/api/v1/offers/18001")
-    assert empty_resp.status_code == 404
+    updated = demo_api_client.get("/api/v1/campaigns/101/streams").json()["streams"]
+    assert [s["id"] for s in updated] == ids_reversed
+    assert [s["position"] for s in updated] == list(range(1, len(ids_reversed) + 1))
 
 
-def test_campaigns_pagination_and_single_read_endpoints(demo_api_client: TestClient) -> None:
-    """Проверяет GET /api/v1/campaigns?limit=&offset=, GET /api/v1/campaigns/{id} и GET /api/v1/streams/{id}."""
-    paged = demo_api_client.get("/api/v1/campaigns?limit=1&offset=1")
-    assert paged.status_code == 200
-    paged_rows = paged.json()
-    assert len(paged_rows) == 1
-    assert paged_rows[0]["id"] == 102
-
-    cmp_resp = demo_api_client.get("/api/v1/campaigns/101")
-    assert cmp_resp.status_code == 200
-    assert cmp_resp.json()["id"] == 101
-    assert cmp_resp.json()["name"] == "demo_RO_nutra_split"
-
-    stream_resp = demo_api_client.get("/api/v1/streams/1002")
-    assert stream_resp.status_code == 200
-    stream_data = stream_resp.json()
-    assert stream_data["id"] == 1002
-    assert stream_data["campaign_id"] == 101
-    assert len(stream_data["offers"]) == 2
+def test_reorder_rejects_partial_stream_list(demo_api_client: TestClient) -> None:
+    """Частичная перестановка не должна создавать одинаковые позиции потоков."""
+    initial = demo_api_client.get("/api/v1/campaigns/101/streams").json()["streams"]
+    response = demo_api_client.put("/api/v1/campaigns/101/streams/reorder", json={"stream_ids": [initial[0]["id"]]})
+    assert response.status_code == 409
+    assert demo_api_client.get("/api/v1/campaigns/101/streams").json()["streams"] == initial

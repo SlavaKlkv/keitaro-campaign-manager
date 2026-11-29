@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.deps import get_keitaro_client
 from app.keitaro import KeitaroError
 from app.main import app
-from app.models import OperationLog
+from app.models import OperationLog, StreamOfferSnapshot
 
 
 class FakeEditorKeitaroClient:
@@ -186,3 +186,150 @@ async def test_update_stream_offers_logs_error_when_keitaro_fails(
     logs = (await db_session.scalars(select(OperationLog))).all()
     assert len(logs) == 1
     assert logs[0].status == "error"
+
+
+class CountingFakeKeitaro:
+    """Фейковый клиент для проверки кэша, внешних удалений и diff в журнале."""
+
+    def __init__(self) -> None:
+        self.base_url = "https://keitaro.example.com"
+        self.meta_calls = 0
+        self.stream_offers: list[dict[str, Any]] = [
+            {"offer_id": 18001, "share": 50, "state": "active"},
+            {"offer_id": 18002, "share": 50, "state": "active"},
+        ]
+        self.created_campaigns: list[dict[str, Any]] = []
+        self.created_streams: list[dict[str, Any]] = []
+
+    async def list_domains(self) -> list[dict[str, Any]]:
+        self.meta_calls += 1
+        return [
+            {"id": 10, "name": "https://d1.example.com", "state": "active"},
+            {"id": 12, "name": "https://d2.example.com", "state": "active"},
+        ]
+
+    async def list_groups(self, group_type: str = "campaigns") -> list[dict[str, Any]]:
+        return [
+            {"id": 20, "name": "Default", "type": group_type},
+            {"id": 22, "name": "Configured Group", "type": group_type},
+        ]
+
+    async def list_traffic_sources(self) -> list[dict[str, Any]]:
+        return [
+            {"id": 30, "name": "Facebook", "state": "active"},
+            {"id": 32, "name": "Configured Source", "state": "active"},
+        ]
+
+    async def list_offers(self) -> list[dict[str, Any]]:
+        return [
+            {"id": 18001, "name": "Offer Alpha", "state": "active", "country": ["RO"]},
+            {"id": 18002, "name": "Offer Beta", "state": "active", "country": ["RO"]},
+            {"id": 18003, "name": "Offer Gamma", "state": "active", "country": ["DE"]},
+        ]
+
+    async def create_campaign(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.created_campaigns.append(payload)
+        return {"id": 888, **payload}
+
+    async def create_stream(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.created_streams.append(payload)
+        return {"id": 950 + len(self.created_streams), **payload}
+
+    async def get_campaign(self, campaign_id: int) -> dict[str, Any]:
+        return {"id": campaign_id, "name": "Test Camp", "state": "active"}
+
+    async def list_campaign_streams(self, campaign_id: int) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": 502,
+                "campaign_id": campaign_id,
+                "name": "Офферы",
+                "type": "default",
+                "position": 2,
+                "schema": "landings",
+                "state": "active",
+                "filters": [],
+                "offers": list(self.stream_offers),
+            }
+        ]
+
+    async def update_stream(self, stream_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+        self.stream_offers = list(payload["offers"])
+        return {"id": stream_id, **payload}
+
+
+async def test_external_offer_removal_detected_on_fetch(
+    api_client: TestClient,
+    db_session: AsyncSession,
+) -> None:
+    """Оффер, удалённый напрямую в Keitaro, возвращается со статусом removed (0%) и removed_externally=True."""
+    fake = CountingFakeKeitaro()
+
+    async def _override() -> AsyncGenerator[CountingFakeKeitaro]:
+        yield fake
+
+    app.dependency_overrides[get_keitaro_client] = _override
+    try:
+        first = api_client.get("/api/v1/campaigns/55/streams")
+        assert first.status_code == 200
+        assert len(first.json()["streams"][0]["offers"]) == 2
+
+        snaps = (await db_session.scalars(select(StreamOfferSnapshot))).all()
+        assert len(snaps) == 2
+
+        # Имитируем удаление оффера 18002 напрямую в интерфейсе Keitaro
+        fake.stream_offers = [{"offer_id": 18001, "share": 100, "state": "active"}]
+
+        second = api_client.get("/api/v1/campaigns/55/streams")
+        assert second.status_code == 200
+        offers = second.json()["streams"][0]["offers"]
+        assert len(offers) == 2
+        removed = next(o for o in offers if o["offer_id"] == 18002)
+        assert removed["state"] == "removed"
+        assert removed["share"] == 0
+        assert removed["removed_externally"] is True
+        assert removed["name"] == "Offer Beta"
+    finally:
+        app.dependency_overrides.pop(get_keitaro_client, None)
+
+
+def test_update_stream_offers_records_before_after_diff_and_log_filters(
+    api_client: TestClient,
+) -> None:
+    """PUSH TO KT записывает diff «было → стало» в operation_logs, а GET /api/v1/logs поддерживает фильтры."""
+    fake = CountingFakeKeitaro()
+
+    async def _override() -> AsyncGenerator[CountingFakeKeitaro]:
+        yield fake
+
+    app.dependency_overrides[get_keitaro_client] = _override
+    try:
+        resp = api_client.put(
+            "/api/v1/campaigns/55/streams/502/offers",
+            json={
+                "offers": [
+                    {"offer_id": 18001, "share": 70, "state": "active"},
+                    {"offer_id": 18003, "share": 30, "state": "active"},
+                ]
+            },
+        )
+        assert resp.status_code == 200
+
+        logs_resp = api_client.get("/api/v1/logs?operation=stream.offers.update&resource_id=502")
+        assert logs_resp.status_code == 200
+        logs = logs_resp.json()
+        assert len(logs) == 1
+        details = logs[0]["details"]
+        assert details["campaign_id"] == 55
+        assert details["stream_id"] == 502
+        assert len(details["before"]) == 2
+        assert len(details["after"]) == 2
+        diff_by_id = {d["offer_id"]: d for d in details["diff"]}
+        assert diff_by_id[18001]["change"] == "changed"
+        assert diff_by_id[18001]["before_share"] == 50
+        assert diff_by_id[18001]["after_share"] == 70
+        assert diff_by_id[18002]["change"] == "removed"
+        assert diff_by_id[18003]["change"] == "added"
+        assert diff_by_id[18003]["after_share"] == 30
+    finally:
+        app.dependency_overrides.pop(get_keitaro_client, None)

@@ -1,12 +1,15 @@
-"""API- и unit-тесты для Этапа 7: аудит здоровья кампаний."""
+"""API-тесты аудита здоровья кампаний."""
 
 from collections.abc import AsyncGenerator
+import json
 from typing import Any
 
 from fastapi.testclient import TestClient
+import pytest
 
+from app.config import get_settings
+from app.demo_keitaro import get_demo_keitaro_client
 from app.deps import get_keitaro_client
-from app.health_audit import audit_campaign_streams
 from app.keitaro import KeitaroError
 from app.main import app
 
@@ -59,66 +62,6 @@ class FakeAnalyticsKeitaro:
         ]
 
 
-def test_audit_campaign_streams_detects_all_issue_types() -> None:
-    """Аудит выявляет пустые потоки, архивные/удалённые офферы, дубли и сумму != 100%."""
-    catalog = {
-        1: {"id": 1, "state": "active"},
-        2: {"id": 2, "state": "archived"},
-    }
-
-    empty_health = audit_campaign_streams(
-        [{"id": 10, "name": "Empty", "schema": "landings", "state": "active", "offers": []}],
-        catalog,
-    )
-    assert empty_health.status == "error"
-    assert [i.code for i in empty_health.issues] == ["no_active_offers"]
-
-    bad_health = audit_campaign_streams(
-        [
-            {
-                "id": 11,
-                "name": "Broken",
-                "schema": "landings",
-                "state": "active",
-                "offers": [
-                    {"offer_id": 1, "share": 30, "state": "active"},
-                    {"offer_id": 1, "share": 30, "state": "active"},
-                    {"offer_id": 2, "share": 20, "state": "active"},
-                    {"offer_id": 999, "share": 10, "state": "active"},
-                ],
-            }
-        ],
-        catalog,
-    )
-    assert bad_health.status == "error"
-    codes = {i.code for i in bad_health.issues}
-    assert codes == {"archived_or_deleted_offer", "duplicate_offers", "invalid_share_sum"}
-
-    redirect_health = audit_campaign_streams(
-        [{"id": 12, "name": "Geo", "schema": "redirect", "state": "active", "action_payload": ""}],
-        catalog,
-    )
-    assert redirect_health.status == "error"
-    assert [i.code for i in redirect_health.issues] == ["redirect_missing_url"]
-
-    zero_share_health = audit_campaign_streams(
-        [
-            {
-                "id": 13,
-                "name": "Zero",
-                "schema": "landings",
-                "state": "active",
-                "offers": [
-                    {"offer_id": 1, "share": 100, "state": "active"},
-                    {"offer_id": 1, "share": 0, "state": "active"},
-                ],
-            }
-        ],
-        catalog,
-    )
-    assert any(i.code == "zero_share_active_offer" and i.severity == "warning" for i in zero_share_health.issues)
-
-
 def test_campaign_health_endpoint(api_client: TestClient) -> None:
     """GET /health и GET /streams возвращают корректную сводку здоровья."""
     fake = FakeAnalyticsKeitaro()
@@ -169,3 +112,52 @@ def test_campaign_health_reports_error_when_streams_fetch_fails(api_client: Test
         assert [i["code"] for i in health_map["102"]["issues"]] == ["streams_fetch_failed"]
     finally:
         app.dependency_overrides.pop(get_keitaro_client, None)
+
+
+def test_multi_tracker_profiles_and_health_notify(
+    demo_api_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Проверяет список профилей трекера без секретов и ручной запуск POST /api/v1/campaigns/health/notify."""
+    profiles_json = json.dumps(
+        [
+            {
+                "id": "stage",
+                "name": "Stage Demo",
+                "base_url": "https://stage.example.com",
+                "api_key": "super-secret-key",
+                "demo_mode": True,
+            }
+        ]
+    )
+    monkeypatch.setenv("KEITARO_PROFILES_JSON", profiles_json)
+    get_settings.cache_clear()
+    try:
+        profiles_resp = demo_api_client.get("/api/v1/meta/profiles")
+        assert profiles_resp.status_code == 200
+        profiles = profiles_resp.json()
+        assert len(profiles) == 2
+        assert "super-secret-key" not in profiles_resp.text
+
+        meta_stage = demo_api_client.get(
+            "/api/v1/meta",
+            headers={"X-Keitaro-Profile": "stage"},
+        )
+        assert meta_stage.status_code == 200
+
+        notify_resp = demo_api_client.post("/api/v1/campaigns/health/notify")
+        assert notify_resp.status_code == 200
+        data = notify_resp.json()
+        assert data["checked_campaigns"] >= 1
+        assert data["unhealthy_campaigns"] == 0
+
+        # Симулируем проблему (пустой landings-поток) и проверяем фиксацию в issues_preview
+        demo_client = get_demo_keitaro_client()
+        demo_client._streams[1002]["offers"] = []
+        notify_bad = demo_api_client.post("/api/v1/campaigns/health/notify")
+        assert notify_bad.status_code == 200
+        bad_data = notify_bad.json()
+        assert bad_data["unhealthy_campaigns"] >= 1
+        assert len(bad_data["issues_preview"]) >= 1
+    finally:
+        get_settings.cache_clear()

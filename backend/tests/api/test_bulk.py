@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator
 from copy import deepcopy
+import json
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -260,3 +261,121 @@ async def test_bulk_offer_replace_preview_and_apply_for_replace_and_disable(
         assert all(log.operation == "bulk.offer.replace" for log in logs)
     finally:
         app.dependency_overrides.pop(get_keitaro_client, None)
+
+
+async def test_campaign_enable_disable_and_bulk_state(demo_api_client: TestClient, db_session: AsyncSession) -> None:
+    """Проверяет одиночное и массовое включение/паузу кампаний с записью в журнал."""
+    res_disable = demo_api_client.post("/api/v1/campaigns/101/disable")
+    assert res_disable.status_code == 200
+    assert res_disable.json()["state"] == "disabled"
+
+    res_enable = demo_api_client.post("/api/v1/campaigns/101/enable")
+    assert res_enable.status_code == 200
+    assert res_enable.json()["state"] == "active"
+
+    res_bulk = demo_api_client.post(
+        "/api/v1/campaigns/bulk-state",
+        json={"campaign_ids": [101, 102, 999999], "action": "disable"},
+    )
+    assert res_bulk.status_code == 200
+    body = res_bulk.json()
+    assert body["total"] == 3
+    assert body["succeeded"] == 2
+    assert body["failed"] == 1
+
+    logs = (await db_session.scalars(select(OperationLog))).all()
+    ops = {row.operation for row in logs}
+    assert {"campaign.disable", "campaign.enable", "bulk.campaign.disable"}.issubset(ops)
+
+
+def test_update_campaign_and_bulk_domain_swap(demo_api_client: TestClient) -> None:
+    """Проверяет PUT /api/v1/campaigns/{id} и предпросмотр/применение Bulk Domain Swap."""
+    bad = demo_api_client.put("/api/v1/campaigns/101", json={})
+    assert bad.status_code == 422
+
+    upd = demo_api_client.put(
+        "/api/v1/campaigns/101",
+        json={"name": "demo_RO_updated", "domain_id": 11, "group_id": 22},
+    )
+    assert upd.status_code == 200
+    upd_data = upd.json()
+    assert upd_data["name"] == "demo_RO_updated"
+    assert upd_data["domain_id"] == 11
+    assert upd_data["group_id"] == 22
+
+    same_domain = demo_api_client.post(
+        "/api/v1/campaigns/bulk-domain-swap/preview",
+        json={"source_domain_id": 10, "target_domain_id": 10},
+    )
+    assert same_domain.status_code == 422
+
+    preview = demo_api_client.post(
+        "/api/v1/campaigns/bulk-domain-swap/preview",
+        json={"source_domain_id": 10, "target_domain_id": 11},
+    )
+    assert preview.status_code == 200
+    affected = preview.json()["affected_campaigns"]
+    # Кампания #101 уже на домене 11, поэтому осталась только #102
+    assert [item["campaign_id"] for item in affected] == [102]
+
+    apply_res = demo_api_client.post(
+        "/api/v1/campaigns/bulk-domain-swap/apply",
+        json={"source_domain_id": 10, "target_domain_id": 11},
+    )
+    assert apply_res.status_code == 200
+    assert apply_res.json()["succeeded"] == 1
+
+    campaigns = demo_api_client.get("/api/v1/campaigns").json()
+    cmp_102 = next(c for c in campaigns if c["id"] == 102)
+    assert cmp_102["domain_id"] == 11
+
+
+def test_campaign_diff_align_stream_update_and_export(demo_api_client: TestClient) -> None:
+    """Проверяет Campaign Diff / Align, массовое обновление URL/GEO и экспорт конфигураций JSON/CSV."""
+    diff_before = demo_api_client.post(
+        "/api/v1/campaigns/diff",
+        json={"reference_campaign_id": 101, "target_campaign_ids": [102]},
+    )
+    assert diff_before.status_code == 200
+    assert diff_before.json()["targets"][0]["in_sync"] is False
+
+    aligned = demo_api_client.post(
+        "/api/v1/campaigns/diff/align",
+        json={"reference_campaign_id": 101, "target_campaign_ids": [102]},
+    )
+    assert aligned.status_code == 200
+    assert aligned.json()["succeeded"] == 1
+
+    # Проверяем массовое обновление URL и GEO фильтров
+    preview = demo_api_client.post(
+        "/api/v1/campaigns/bulk-stream-update/preview",
+        json={
+            "campaign_ids": [101],
+            "redirect_url": "https://safe.example.org",
+            "add_countries": ["md"],
+        },
+    )
+    assert preview.status_code == 200
+    assert len(preview.json()["affected_streams"]) >= 1
+
+    applied = demo_api_client.post(
+        "/api/v1/campaigns/bulk-stream-update/apply",
+        json={
+            "campaign_ids": [101],
+            "redirect_url": "https://safe.example.org",
+            "add_countries": ["md"],
+        },
+    )
+    assert applied.status_code == 200
+    assert applied.json()["succeeded"] >= 1
+
+    # Проверяем экспорт конфигураций
+    exp_json = demo_api_client.get("/api/v1/campaigns/export?format=json&campaign_ids=101")
+    assert exp_json.status_code == 200
+    parsed = json.loads(exp_json.text)
+    assert len(parsed) == 1
+    assert parsed[0]["campaign"]["id"] == 101
+
+    exp_csv = demo_api_client.get("/api/v1/campaigns/export?format=csv&campaign_ids=101")
+    assert exp_csv.status_code == 200
+    assert "https://safe.example.org" in exp_csv.text

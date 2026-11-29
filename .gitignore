@@ -9,10 +9,11 @@ CODEX.md
 .DS_Store
 .env
 backups/
+tmp/
 
 # Артефакты ТЗ и локальный роадмап
 docs/tz/
-ROADMAP.md
+docs/planning/ROADMAP.md
 
 # Python и тесты
 __pycache__/
