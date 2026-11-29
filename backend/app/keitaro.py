@@ -180,6 +180,18 @@ class KeitaroClient:
                     json=json_body,
                 )
             except httpx.TimeoutException as exc:
+                if is_idempotent_get and attempt + 1 < attempts:
+                    delay = self._compute_retry_delay(attempt)
+                    logger.warning(
+                        "Таймаут при GET %s (попытка %d/%d), повтор через %.2f с: %s",
+                        path,
+                        attempt + 1,
+                        attempts,
+                        delay,
+                        exc,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
                 raise KeitaroError("Превышено время ожидания ответа от Keitaro API", status_code=504) from exc
             except (httpx.ConnectError, httpx.RemoteProtocolError) as exc:
                 if is_idempotent_get and attempt + 1 < attempts:
