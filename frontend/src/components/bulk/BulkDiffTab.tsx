@@ -16,11 +16,15 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
   const [diffTargetIds, setDiffTargetIds] = useState<number[]>([]);
   const [diffBusy, setDiffBusy] = useState(false);
   const [diffError, setDiffError] = useState<string | null>(null);
-  const [diffResult, setDiffResult] = useState<CampaignDiffResponse | null>(
-    null
+  const [rawPreview, setDiffResult] = useState<CampaignDiffResponse | null>(
+    null,
   );
   const [alignResult, setAlignResult] =
     useState<CampaignDiffAlignResponse | null>(null);
+
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const requestKey = JSON.stringify([diffRefId, diffTargetIds]);
+  const diffResult = previewKey === requestKey ? rawPreview : null;
 
   useEffect(() => {
     setDiffRefId((prev) =>
@@ -28,7 +32,7 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
         ? prev
         : campaigns.length > 0
           ? String(campaigns[0].id)
-          : ""
+          : "",
     );
   }, [campaigns]);
 
@@ -41,9 +45,10 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
     try {
       const res = await api.diffCampaigns(Number(diffRefId), diffTargetIds);
       setDiffResult(res);
+      setPreviewKey(requestKey);
     } catch (err) {
       setDiffError(
-        err instanceof Error ? err.message : "Ошибка сравнения кампаний"
+        err instanceof Error ? err.message : "Ошибка сравнения кампаний",
       );
     } finally {
       setDiffBusy(false);
@@ -51,21 +56,26 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
   };
 
   const handleAlignToRef = async () => {
+    if (!diffResult) return;
     if (!diffRefId || diffTargetIds.length === 0) return;
     setDiffBusy(true);
     setDiffError(null);
     setAlignResult(null);
     try {
-      const res = await api.alignCampaigns(Number(diffRefId), diffTargetIds);
+      const res = await api.alignCampaigns(
+        Number(diffRefId),
+        diffTargetIds,
+        diffResult.versions,
+      );
       setAlignResult(res);
       const updatedDiff = await api.diffCampaigns(
         Number(diffRefId),
-        diffTargetIds
+        diffTargetIds,
       );
       setDiffResult(updatedDiff);
     } catch (err) {
       setDiffError(
-        err instanceof Error ? err.message : "Ошибка выравнивания кампаний"
+        err instanceof Error ? err.message : "Ошибка выравнивания кампаний",
       );
     } finally {
       setDiffBusy(false);
@@ -79,8 +89,9 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
           <p className="eyebrow">Сравнение</p>
           <h1 className="page-title">Сравнение кампаний</h1>
           <p className="muted-copy">
-            Выберите эталонную кампанию и целевые, чтобы проверить расхождения по
-            потокам, офферам, долям и при необходимости выровнять их по эталону.
+            Выберите эталонную кампанию и целевые, чтобы проверить расхождения
+            по потокам, офферам, долям и при необходимости выровнять их по
+            эталону.
           </p>
         </div>
       </div>
@@ -94,7 +105,7 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
             onChange={(e) => {
               setDiffRefId(e.target.value);
               setDiffTargetIds((prev) =>
-                prev.filter((id) => String(id) !== e.target.value)
+                prev.filter((id) => String(id) !== e.target.value),
               );
             }}
           >
@@ -129,7 +140,7 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
                               setDiffTargetIds((prev) =>
                                 prev.includes(c.id)
                                   ? prev.filter((id) => id !== c.id)
-                                  : [...prev, c.id]
+                                  : [...prev, c.id],
                               )
                             }
                           />

@@ -19,15 +19,23 @@ export function BulkOfferReplaceTab({
   onSourceOfferIdChange,
 }: BulkOfferReplaceTabProps) {
   const [replaceMode, setReplaceMode] = useState<"replace" | "disable">(
-    "replace"
+    "replace",
   );
   const [targetOfferId, setTargetOfferId] = useState<string>("");
   const [replaceLoading, setReplaceLoading] = useState(false);
   const [replaceError, setReplaceError] = useState<string | null>(null);
-  const [replacePreview, setReplacePreview] =
+  const [rawPreview, setReplacePreview] =
     useState<BulkOfferReplacePreviewResponse | null>(null);
   const [replaceApplyResult, setReplaceApplyResult] =
     useState<BulkOfferReplaceApplyResponse | null>(null);
+
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const requestKey = JSON.stringify([
+    sourceOfferId,
+    targetOfferId,
+    replaceMode,
+  ]);
+  const replacePreview = previewKey === requestKey ? rawPreview : null;
 
   useEffect(() => {
     if (!meta) return;
@@ -48,9 +56,10 @@ export function BulkOfferReplaceTab({
           replaceMode === "replace" ? Number(targetOfferId) : null,
       });
       setReplacePreview(res);
+      setPreviewKey(requestKey);
     } catch (err) {
       setReplaceError(
-        err instanceof Error ? err.message : "Ошибка предпросмотра замены"
+        err instanceof Error ? err.message : "Ошибка предпросмотра замены",
       );
     } finally {
       setReplaceLoading(false);
@@ -58,10 +67,12 @@ export function BulkOfferReplaceTab({
   };
 
   const handleApplyReplace = async () => {
+    if (!replacePreview) return;
     setReplaceError(null);
     setReplaceLoading(true);
     try {
       const res = await api.applyBulkOfferReplace({
+        expected_versions: replacePreview?.versions,
         source_offer_id: Number(sourceOfferId),
         target_offer_id:
           replaceMode === "replace" ? Number(targetOfferId) : null,
@@ -70,7 +81,9 @@ export function BulkOfferReplaceTab({
       setReplacePreview(null);
     } catch (err) {
       setReplaceError(
-        err instanceof Error ? err.message : "Ошибка применения массовой замены"
+        err instanceof Error
+          ? err.message
+          : "Ошибка применения массовой замены",
       );
     } finally {
       setReplaceLoading(false);

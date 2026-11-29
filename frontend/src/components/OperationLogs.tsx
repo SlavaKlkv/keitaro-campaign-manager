@@ -13,7 +13,7 @@ interface OperationLogsProps {
 }
 
 function asOfferDiffList(
-  details: Record<string, unknown> | null | undefined
+  details: Record<string, unknown> | null | undefined,
 ): OfferDiffEntry[] {
   if (!details || !Array.isArray(details.diff)) return [];
   return details.diff.filter(
@@ -21,7 +21,7 @@ function asOfferDiffList(
       typeof item === "object" &&
       item !== null &&
       "offer_id" in item &&
-      "change" in item
+      "change" in item,
   );
 }
 
@@ -32,7 +32,7 @@ function asSnapshotOffers(raw: unknown): SnapshotOfferEntry[] {
       typeof item === "object" &&
       item !== null &&
       "offer_id" in item &&
-      "share" in item
+      "share" in item,
   );
 }
 
@@ -52,7 +52,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [resourceIdInput, setResourceIdInput] = useState("");
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(() =>
-    readSavedPerPage("logsPerPage", 20)
+    readSavedPerPage("logsPerPage", 20),
   );
   const cardRef = useRef<HTMLElement | null>(null);
 
@@ -72,26 +72,37 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             : undefined,
       };
     },
-    [perPage, search, operation, statusFilter, actorFilter, resourceIdInput]
+    [perPage, search, operation, statusFilter, actorFilter, resourceIdInput],
+  );
+
+  const logsRequest = useRef(0);
+  useEffect(
+    () => () => {
+      logsRequest.current += 1;
+    },
+    [],
   );
 
   const loadLogs = useCallback(
     async (targetPage = page) => {
+      const request = ++logsRequest.current;
       setLoading(true);
       setError(null);
       try {
         const res = await api.listLogs(buildFilters(targetPage));
+        if (request !== logsRequest.current) return;
         setLogs(res.items);
         setTotal(res.total);
       } catch (err) {
+        if (request !== logsRequest.current) return;
         setError(
-          err instanceof ApiError ? err.message : "Не удалось загрузить журнал"
+          err instanceof ApiError ? err.message : "Не удалось загрузить журнал",
         );
       } finally {
-        setLoading(false);
+        if (request === logsRequest.current) setLoading(false);
       }
     },
-    [buildFilters, page]
+    [buildFilters, page],
   );
 
   useEffect(() => {
@@ -119,7 +130,9 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
       await api.exportLogs(format, buildFilters(1));
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Не удалось экспортировать журнал"
+        err instanceof ApiError
+          ? err.message
+          : "Не удалось экспортировать журнал",
       );
     } finally {
       setExporting(false);
@@ -145,7 +158,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     <section ref={cardRef} className="card">
       <div className="section-head">
         <div>
-          <p className="eyebrow">PostgreSQL · operation_logs</p>
+          <p className="eyebrow">История изменений</p>
           <h1>Журнал операций</h1>
           <p className="subtitle">
             История создания кампаний, правок потоков и массовых операций с
@@ -321,18 +334,14 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
                         {new Date(row.created_at).toLocaleString("ru-RU")}
                       </td>
                       <td className="nowrap">
-                        <span className="tag">
-                          {row.actor || "anonymous"}
-                        </span>
+                        <span className="tag">{row.actor || "anonymous"}</span>
                       </td>
                       <td>
                         <code>{row.operation}</code>
                       </td>
                       <td className="nowrap">
                         {row.resource_type}
-                        {row.resource_id !== null
-                          ? ` #${row.resource_id}`
-                          : ""}
+                        {row.resource_id !== null ? ` #${row.resource_id}` : ""}
                       </td>
                       <td>
                         <span

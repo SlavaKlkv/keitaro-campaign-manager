@@ -20,10 +20,14 @@ export function BulkCleanupTab({
   const [cleanupSelectedIds, setCleanupSelectedIds] = useState<number[]>([]);
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [cleanupError, setCleanupError] = useState<string | null>(null);
-  const [cleanupPreview, setCleanupPreview] =
+  const [rawPreview, setCleanupPreview] =
     useState<BulkCampaignCleanupPreviewResponse | null>(null);
   const [cleanupResult, setCleanupResult] =
     useState<BulkCampaignCleanupApplyResponse | null>(null);
+
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const requestKey = JSON.stringify([cleanupPrefix]);
+  const cleanupPreview = previewKey === requestKey ? rawPreview : null;
 
   useEffect(() => {
     if (meta?.campaign_name_prefix && cleanupPrefix === "test_") {
@@ -39,12 +43,13 @@ export function BulkCleanupTab({
     try {
       const res = await api.previewBulkCleanup(cleanupPrefix.trim());
       setCleanupPreview(res);
+      setPreviewKey(requestKey);
       setCleanupSelectedIds(res.matched_campaigns.map((c) => c.campaign_id));
     } catch (err) {
       setCleanupError(
         err instanceof Error
           ? err.message
-          : "Ошибка поиска кампаний для удаления"
+          : "Ошибка поиска кампаний для удаления",
       );
     } finally {
       setCleanupBusy(false);
@@ -52,10 +57,11 @@ export function BulkCleanupTab({
   };
 
   const handleApplyCleanup = async () => {
+    if (!cleanupPreview) return;
     if (cleanupSelectedIds.length === 0) return;
     if (
       !window.confirm(
-        `Удалить ${cleanupSelectedIds.length} кампаний с префиксом «${cleanupPrefix.trim()}» из Keitaro?`
+        `Удалить ${cleanupSelectedIds.length} кампаний с префиксом «${cleanupPrefix.trim()}» из Keitaro?`,
       )
     ) {
       return;
@@ -65,14 +71,15 @@ export function BulkCleanupTab({
     try {
       const res = await api.applyBulkCleanup(
         cleanupPrefix.trim(),
-        cleanupSelectedIds
+        cleanupSelectedIds,
+        cleanupPreview.versions,
       );
       setCleanupResult(res);
       setCleanupPreview(null);
       void onReloadCampaigns();
     } catch (err) {
       setCleanupError(
-        err instanceof Error ? err.message : "Ошибка массового удаления"
+        err instanceof Error ? err.message : "Ошибка массового удаления",
       );
     } finally {
       setCleanupBusy(false);
@@ -167,7 +174,7 @@ export function BulkCleanupTab({
                               setCleanupSelectedIds((prev) =>
                                 prev.includes(c.campaign_id)
                                   ? prev.filter((id) => id !== c.campaign_id)
-                                  : [...prev, c.campaign_id]
+                                  : [...prev, c.campaign_id],
                               )
                             }
                           />

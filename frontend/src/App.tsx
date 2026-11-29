@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import {
   api,
   ApiError,
@@ -68,7 +74,7 @@ function readInitialTab(): ActiveTab {
   }
   try {
     const fromStorage = normalizeTab(
-      window.localStorage.getItem(TAB_STORAGE_KEY)
+      window.localStorage.getItem(TAB_STORAGE_KEY),
     );
     if (fromStorage) return fromStorage;
   } catch {
@@ -99,7 +105,7 @@ interface HealthState {
 export function App() {
   const [tab, setTab] = useState<ActiveTab>(() => readInitialTab());
   const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(
-    () => readInitialCampaignId()
+    () => readInitialCampaignId(),
   );
   const [pendingRollback, setPendingRollback] =
     useState<PendingRollback | null>(null);
@@ -114,7 +120,7 @@ export function App() {
       }
       setTab(nextTab);
     },
-    [tab, editorDirty]
+    [tab, editorDirty],
   );
 
   const [health, setHealth] = useState<HealthState | null>(null);
@@ -186,22 +192,27 @@ export function App() {
       });
   }, []);
 
+  const metaRequest = useRef(0);
+
   const loadMeta = useCallback(async (refresh = false): Promise<boolean> => {
+    const request = ++metaRequest.current;
     setMetaLoading(true);
     setMetaError(null);
     try {
       const data = await api.getMeta(refresh);
+      if (request !== metaRequest.current) return false;
       setMeta(data);
       return true;
     } catch (err) {
+      if (request !== metaRequest.current) return false;
       setMetaError(
         err instanceof ApiError
           ? err.message
-          : "Не удалось загрузить справочники Keitaro"
+          : "Не удалось загрузить справочники Keitaro",
       );
       return false;
     } finally {
-      setMetaLoading(false);
+      if (request === metaRequest.current) setMetaLoading(false);
     }
   }, []);
 
@@ -215,7 +226,7 @@ export function App() {
       });
   }, [loadMeta]);
 
-  const isDemoMode = Boolean(meta?.demo_mode || health?.demo_mode);
+  const isDemoMode = Boolean(meta?.demo_mode ?? health?.demo_mode);
 
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -224,6 +235,10 @@ export function App() {
     const ok = await loadMeta(false);
     if (ok) {
       setAuthRequired(false);
+      void api
+        .listProfiles()
+        .then(setProfiles)
+        .catch(() => undefined);
       setAuthPass("");
     } else {
       setAuthError("Неверный логин или пароль");
@@ -248,7 +263,10 @@ export function App() {
           </span>
         </a>
 
-        <nav className="nav-tabs nav-tabs-scroll" aria-label="Разделы приложения">
+        <nav
+          className="nav-tabs nav-tabs-scroll"
+          aria-label="Разделы приложения"
+        >
           <button
             type="button"
             className={`nav-tab ${tab === "create" ? "active" : ""}`}
@@ -298,7 +316,10 @@ export function App() {
               aria-label="Профиль трекера Keitaro"
               title="Выбор активного инстанса Keitaro"
               value={activeProfile || profiles[0]?.id || "default"}
+              disabled={editorDirty || metaLoading}
               onChange={(e) => {
+                setMeta(null);
+                setPendingRollback(null);
                 const nextProfile = e.target.value;
                 setActiveProfile(nextProfile);
                 setStoredProfile(nextProfile);
@@ -346,7 +367,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="main-container">
+      <main className="main-container" key={activeProfile}>
         {authRequired && (
           <section className="card mb-md">
             <div className="card-head">
@@ -355,7 +376,10 @@ export function App() {
                 <h2>Требуется авторизация</h2>
               </div>
             </div>
-            <form className="form-grid" onSubmit={(e) => void handleLoginSubmit(e)}>
+            <form
+              className="form-grid"
+              onSubmit={(e) => void handleLoginSubmit(e)}
+            >
               <div className="field">
                 <label htmlFor="auth-user">Логин</label>
                 <input

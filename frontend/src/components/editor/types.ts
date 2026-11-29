@@ -2,6 +2,7 @@ import type { OfferItem, StreamFilterItem, StreamInfo } from "../../types";
 import type { DraftOffer } from "../../utils/weights";
 
 export interface StreamState {
+  baselineRevision?: string | null;
   baseline: DraftOffer[];
   draft: DraftOffer[];
   validationError: string | null;
@@ -32,7 +33,7 @@ export function formatFilters(filters: StreamFilterItem[]): string {
 
 export function toDraftOffers(
   stream: StreamInfo,
-  previousOffers: DraftOffer[] = []
+  previousOffers: DraftOffer[] = [],
 ): DraftOffer[] {
   const serverIds = new Set(stream.offers.map((o) => o.offer_id));
   const current: DraftOffer[] = stream.offers.map((o) => ({

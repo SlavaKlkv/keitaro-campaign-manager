@@ -55,7 +55,7 @@ describe("api client runtime headers and error handling", () => {
       new Response(JSON.stringify({ status: "ok", database: "ok" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
-      })
+      }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -86,8 +86,8 @@ describe("api client runtime headers and error handling", () => {
         {
           status: 503,
           headers: { "Content-Type": "application/json" },
-        }
-      )
+        },
+      ),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -117,8 +117,8 @@ describe("api client runtime headers and error handling", () => {
             {
               status: 401,
               headers: { "X-Request-ID": "req-401" },
-            }
-          )
+            },
+          ),
         )
         .mockResolvedValueOnce(
           new Response(
@@ -127,8 +127,8 @@ describe("api client runtime headers and error handling", () => {
               code: "validation_error",
               request_id: "req-422",
             }),
-            { status: 422 }
-          )
+            { status: 422 },
+          ),
         )
         .mockResolvedValueOnce(
           new Response(
@@ -136,10 +136,10 @@ describe("api client runtime headers and error handling", () => {
               detail: { message: "Внешняя ошибка" },
               code: "keitaro_error",
             }),
-            { status: 502, headers: { "X-Request-ID": "req-502" } }
-          )
+            { status: 502, headers: { "X-Request-ID": "req-502" } },
+          ),
         )
-        .mockResolvedValueOnce(new Response("not-json", { status: 500 }))
+        .mockResolvedValueOnce(new Response("not-json", { status: 500 })),
     );
 
     await expect(api.getHealth()).rejects.toEqual(
@@ -148,7 +148,7 @@ describe("api client runtime headers and error handling", () => {
         message: "Требуется вход",
         code: "unauthorized",
         requestId: "req-401",
-      })
+      }),
     );
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
 

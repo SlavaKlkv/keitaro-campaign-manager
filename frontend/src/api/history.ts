@@ -1,0 +1,68 @@
+import type { CampaignTemplateItem, OperationLogItem } from "../types";
+import { requestJson, rawFetch, triggerDownload } from "./http";
+
+export interface LogsQueryFilters {
+  limit?: number;
+  offset?: number;
+  operation?: string;
+  resourceId?: number;
+  status?: string;
+  actor?: string;
+  search?: string;
+}
+
+function buildLogsSearchParams(filters: LogsQueryFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.limit !== undefined) params.set("limit", String(filters.limit));
+  if (filters.offset !== undefined)
+    params.set("offset", String(filters.offset));
+  if (filters.operation) params.set("operation", filters.operation);
+  if (filters.resourceId !== undefined) {
+    params.set("resource_id", String(filters.resourceId));
+  }
+  if (filters.status) params.set("status", filters.status);
+  if (filters.actor) params.set("actor", filters.actor);
+  if (filters.search) params.set("search", filters.search);
+  return params;
+}
+
+export const historyApi = {
+  listLogs: async (
+    filters: LogsQueryFilters = {},
+  ): Promise<{ items: OperationLogItem[]; total: number }> => {
+    const params = buildLogsSearchParams({ limit: 50, ...filters });
+    const response = await rawFetch(`/api/v1/logs?${params.toString()}`);
+    const totalHeader = response.headers.get("X-Total-Count");
+    const items = (await response.json()) as OperationLogItem[];
+    return {
+      items,
+      total: totalHeader !== null ? Number(totalHeader) : items.length,
+    };
+  },
+  exportLogs: (format: "csv" | "json", filters: LogsQueryFilters = {}) => {
+    const params = buildLogsSearchParams(filters);
+    params.set("format", format);
+    return triggerDownload(
+      `/api/v1/logs/export?${params.toString()}`,
+      `operation-logs.${format}`,
+    );
+  },
+  listTemplates: (kind?: "campaign" | "split") =>
+    requestJson<CampaignTemplateItem[]>(
+      kind ? `/api/v1/templates?kind=${kind}` : "/api/v1/templates",
+    ),
+  createTemplate: (payload: {
+    name: string;
+    kind: "campaign" | "split";
+    payload: Record<string, unknown>;
+  }) =>
+    requestJson<CampaignTemplateItem>("/api/v1/templates", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteTemplate: (templateId: number) =>
+    requestJson<{ deleted: boolean; id: number }>(
+      `/api/v1/templates/${templateId}`,
+      { method: "DELETE" },
+    ),
+};

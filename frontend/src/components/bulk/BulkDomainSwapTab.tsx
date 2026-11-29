@@ -20,10 +20,14 @@ export function BulkDomainSwapTab({
   const [dstDomainId, setDstDomainId] = useState<string>("");
   const [domainBusy, setDomainBusy] = useState(false);
   const [domainError, setDomainError] = useState<string | null>(null);
-  const [domainPreview, setDomainPreview] =
+  const [rawPreview, setDomainPreview] =
     useState<BulkDomainSwapPreviewResponse | null>(null);
   const [domainResult, setDomainResult] =
     useState<BulkDomainSwapApplyResponse | null>(null);
+
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const requestKey = JSON.stringify([srcDomainId, dstDomainId]);
+  const domainPreview = previewKey === requestKey ? rawPreview : null;
 
   useEffect(() => {
     if (!meta) return;
@@ -48,9 +52,12 @@ export function BulkDomainSwapTab({
         target_domain_id: Number(dstDomainId),
       });
       setDomainPreview(res);
+      setPreviewKey(requestKey);
     } catch (err) {
       setDomainError(
-        err instanceof Error ? err.message : "Ошибка предпросмотра смены домена"
+        err instanceof Error
+          ? err.message
+          : "Ошибка предпросмотра смены домена",
       );
     } finally {
       setDomainBusy(false);
@@ -58,10 +65,12 @@ export function BulkDomainSwapTab({
   };
 
   const handleApplyDomainSwap = async () => {
+    if (!domainPreview) return;
     setDomainBusy(true);
     setDomainError(null);
     try {
       const res = await api.applyBulkDomainSwap({
+        expected_versions: domainPreview?.versions,
         source_domain_id: Number(srcDomainId),
         target_domain_id: Number(dstDomainId),
       });
@@ -70,7 +79,7 @@ export function BulkDomainSwapTab({
       void onReloadCampaigns();
     } catch (err) {
       setDomainError(
-        err instanceof Error ? err.message : "Ошибка применения смены домена"
+        err instanceof Error ? err.message : "Ошибка применения смены домена",
       );
     } finally {
       setDomainBusy(false);

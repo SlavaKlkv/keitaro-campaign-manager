@@ -134,6 +134,42 @@ export function Pagination({
           Вперёд
         </button>
       </div>
+      <label className="pagination-jump">
+        Страница
+        <input
+          key={`${safePage}-${totalPages}-${perPage}`}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={totalPages}
+          step={1}
+          defaultValue={safePage}
+          aria-label="Номер страницы"
+          title="Введите номер страницы и нажмите Enter"
+          disabled={disabled}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={(e) => {
+            const input = e.currentTarget;
+            const next = input.valueAsNumber;
+            if (!Number.isInteger(next) || next < 1 || next > totalPages) {
+              input.value = String(safePage);
+              return;
+            }
+            goToPage(next);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+            if (e.key === "Escape") {
+              e.currentTarget.value = String(safePage);
+              e.currentTarget.blur();
+            }
+          }}
+        />
+        <span>из {totalPages}</span>
+      </label>
       <label className="pagination-per-page">
         На странице
         <select

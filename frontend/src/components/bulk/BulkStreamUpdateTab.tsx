@@ -25,10 +25,19 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
   const [streamUpdRemoveGeos, setStreamUpdRemoveGeos] = useState<string>("");
   const [streamUpdBusy, setStreamUpdBusy] = useState(false);
   const [streamUpdError, setStreamUpdError] = useState<string | null>(null);
-  const [streamUpdPreview, setStreamUpdPreview] =
+  const [rawPreview, setStreamUpdPreview] =
     useState<BulkStreamUpdatePreviewResponse | null>(null);
   const [streamUpdResult, setStreamUpdResult] =
     useState<BulkStreamUpdateApplyResponse | null>(null);
+
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+  const requestKey = JSON.stringify([
+    streamUpdIds,
+    streamUpdUrl,
+    streamUpdAddGeos,
+    streamUpdRemoveGeos,
+  ]);
+  const streamUpdPreview = previewKey === requestKey ? rawPreview : null;
 
   const handlePreviewStreamUpdate = async () => {
     if (streamUpdIds.length === 0) return;
@@ -44,9 +53,10 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
         remove_countries: parseGeos(streamUpdRemoveGeos),
       });
       setStreamUpdPreview(res);
+      setPreviewKey(requestKey);
     } catch (err) {
       setStreamUpdError(
-        err instanceof Error ? err.message : "Ошибка предпросмотра"
+        err instanceof Error ? err.message : "Ошибка предпросмотра",
       );
     } finally {
       setStreamUpdBusy(false);
@@ -54,21 +64,26 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
   };
 
   const handleApplyStreamUpdate = async () => {
+    if (!streamUpdPreview) return;
     if (streamUpdIds.length === 0) return;
     setStreamUpdBusy(true);
     setStreamUpdError(null);
     setStreamUpdResult(null);
     try {
       const res = await api.applyBulkStreamUpdate({
+        expected_versions: streamUpdPreview?.versions,
         campaign_ids: streamUpdIds,
         redirect_url: streamUpdUrl.trim() || null,
         add_countries: parseGeos(streamUpdAddGeos),
         remove_countries: parseGeos(streamUpdRemoveGeos),
       });
       setStreamUpdResult(res);
+      setStreamUpdPreview(null);
     } catch (err) {
       setStreamUpdError(
-        err instanceof Error ? err.message : "Ошибка массового обновления потоков"
+        err instanceof Error
+          ? err.message
+          : "Ошибка массового обновления потоков",
       );
     } finally {
       setStreamUpdBusy(false);
@@ -142,7 +157,7 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
                             setStreamUpdIds((prev) =>
                               prev.includes(c.id)
                                 ? prev.filter((id) => id !== c.id)
-                                : [...prev, c.id]
+                                : [...prev, c.id],
                             )
                           }
                         />
@@ -216,7 +231,8 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
                         #{s.stream_id} · {s.stream_name}
                       </td>
                       <td>
-                        {s.old_redirect_url || "—"} → {s.new_redirect_url || "—"}
+                        {s.old_redirect_url || "—"} →{" "}
+                        {s.new_redirect_url || "—"}
                       </td>
                       <td>
                         {s.old_countries.join(",") || "—"} →{" "}

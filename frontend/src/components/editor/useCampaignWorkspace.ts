@@ -1,20 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useStreamActions } from "./useStreamActions";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type {
   CampaignHealthSummary,
   CampaignStreamsResponse,
   CampaignSummary,
   MetaResponse,
-  StreamInfo,
 } from "../../types";
 interface UseCampaignWorkspaceParams {
+  onWrittenRevision?: (
+    revision?: string | null,
+    previousRevision?: string | null,
+  ) => void;
   meta: MetaResponse | null;
   initialCampaignId: number | null;
-  initStreamStatesFromData: (data: CampaignStreamsResponse) => void;
+  initStreamStatesFromData: (
+    data: CampaignStreamsResponse,
+    preserveDrafts?: boolean,
+  ) => void;
 }
 
 /** Список кампаний, выбор, загрузка потоков и CRUD-действия кампании/потоков. */
 export function useCampaignWorkspace({
+  onWrittenRevision,
   meta,
   initialCampaignId,
   initStreamStatesFromData,
@@ -28,12 +36,11 @@ export function useCampaignWorkspace({
   const [campaignsLoading, setCampaignsLoading] = useState(true);
   const [campaignFilter, setCampaignFilter] = useState("");
   const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(
-    initialCampaignId
+    initialCampaignId,
   );
 
-  const [streamsData, setStreamsData] = useState<CampaignStreamsResponse | null>(
-    null
-  );
+  const [streamsData, setStreamsData] =
+    useState<CampaignStreamsResponse | null>(null);
   const [streamsLoading, setStreamsLoading] = useState(false);
   const [streamsError, setStreamsError] = useState<string | null>(null);
   // По умолчанию скрываем removed: иначе галочка «SHOW ALL» без удалённых
@@ -42,7 +49,7 @@ export function useCampaignWorkspace({
 
   const [campaignBusy, setCampaignBusy] = useState(false);
   const [campaignActionError, setCampaignActionError] = useState<string | null>(
-    null
+    null,
   );
   const [campaignActionSuccess, setCampaignActionSuccess] = useState<
     string | null
@@ -53,25 +60,6 @@ export function useCampaignWorkspace({
   const [editCmpGroupId, setEditCmpGroupId] = useState("");
   const [editCmpSourceId, setEditCmpSourceId] = useState("");
 
-  const [addStreamOpen, setAddStreamOpen] = useState(false);
-  const [newStreamType, setNewStreamType] = useState<"geo_redirect" | "offers">(
-    "geo_redirect"
-  );
-  const [newStreamName, setNewStreamName] = useState("Geo DE");
-  const [newStreamGeos, setNewStreamGeos] = useState("DE");
-  const [newStreamRedirectUrl, setNewStreamRedirectUrl] = useState(
-    "https://google.com"
-  );
-  const [newStreamOfferId, setNewStreamOfferId] = useState("");
-  const [newStreamBusy, setNewStreamBusy] = useState(false);
-
-  const [editingStreamId, setEditingStreamId] = useState<number | null>(null);
-  const [editStreamName, setEditStreamName] = useState("");
-  const [editStreamGeos, setEditStreamGeos] = useState("");
-  const [editStreamRedirectUrl, setEditStreamRedirectUrl] = useState("");
-  const [streamActionBusyId, setStreamActionBusyId] = useState<number | null>(
-    null
-  );
   const [reorderBusy, setReorderBusy] = useState(false);
 
   const loadCampaigns = useCallback(async () => {
@@ -91,7 +79,7 @@ export function useCampaignWorkspace({
       setStreamsError(
         err instanceof Error
           ? err.message
-          : "Не удалось загрузить список кампаний"
+          : "Не удалось загрузить список кампаний",
       );
     } finally {
       setCampaignsLoading(false);
@@ -108,12 +96,22 @@ export function useCampaignWorkspace({
     }
   }, [initialCampaignId]);
 
+  const streamsRequest = useRef(0);
+  useEffect(
+    () => () => {
+      streamsRequest.current += 1;
+    },
+    [],
+  );
+
   const fetchStreamsFromKt = useCallback(
-    async (campaignId: number) => {
+    async (campaignId: number, preserveDrafts = true) => {
+      const request = ++streamsRequest.current;
       setStreamsLoading(true);
       setStreamsError(null);
       try {
         const data = await api.getCampaignStreams(campaignId);
+        if (request !== streamsRequest.current) return;
         setStreamsData(data);
         if (data.health) {
           setCampaignsHealth((prev) => ({
@@ -121,34 +119,42 @@ export function useCampaignWorkspace({
             [String(campaignId)]: data.health!,
           }));
         }
-        initStreamStatesFromData(data);
+        initStreamStatesFromData(data, preserveDrafts);
       } catch (err) {
+        if (request !== streamsRequest.current) return;
         setStreamsError(
           err instanceof Error
             ? err.message
-            : "Не удалось загрузить потоки из Keitaro"
+            : "Не удалось загрузить потоки из Keitaro",
         );
       } finally {
-        setStreamsLoading(false);
+        if (request === streamsRequest.current) setStreamsLoading(false);
       }
     },
-    [initStreamStatesFromData]
+    [initStreamStatesFromData],
   );
+
+  const streamActions = useStreamActions({
+    meta,
+    selectedCampaignId,
+    setStreamsData,
+    fetchStreamsFromKt,
+    setCampaignActionError,
+    setCampaignActionSuccess,
+    revision: streamsData?.revision,
+    onWrittenRevision,
+  });
 
   useEffect(() => {
     if (selectedCampaignId !== null) {
+      setStreamsData(null);
       setEditCampaignOpen(false);
-      setEditingStreamId(null);
+      streamActions.setEditingStreamId(null);
       setCampaignActionError(null);
       setCampaignActionSuccess(null);
-      void fetchStreamsFromKt(selectedCampaignId);
+      void fetchStreamsFromKt(selectedCampaignId, false);
     }
   }, [selectedCampaignId, fetchStreamsFromKt]);
-
-  useEffect(() => {
-    if (!meta || newStreamOfferId || meta.offers.length === 0) return;
-    setNewStreamOfferId(String(meta.offers[0].id));
-  }, [meta, newStreamOfferId]);
 
   useEffect(() => {
     if (!streamsData?.campaign) return;
@@ -156,9 +162,7 @@ export function useCampaignWorkspace({
     setEditCmpName(c.name || "");
     setEditCmpDomainId(c.domain_id ? String(c.domain_id) : "");
     setEditCmpGroupId(c.group_id ? String(c.group_id) : "");
-    setEditCmpSourceId(
-      c.traffic_source_id ? String(c.traffic_source_id) : ""
-    );
+    setEditCmpSourceId(c.traffic_source_id ? String(c.traffic_source_id) : "");
   }, [streamsData]);
 
   const filteredCampaigns = useMemo(() => {
@@ -168,15 +172,9 @@ export function useCampaignWorkspace({
       (c) =>
         String(c.id).includes(q) ||
         c.name.toLowerCase().includes(q) ||
-        (c.alias ?? "").toLowerCase().includes(q)
+        (c.alias ?? "").toLowerCase().includes(q),
     );
   }, [campaigns, campaignFilter]);
-
-  const parseGeoList = (raw: string): string[] =>
-    raw
-      .split(/[\s,;]+/)
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean);
 
   const handleMoveStream = async (index: number, delta: -1 | 1) => {
     if (!selectedCampaignId || !streamsData) return;
@@ -191,24 +189,30 @@ export function useCampaignWorkspace({
     setCampaignActionError(null);
     setCampaignActionSuccess(null);
     try {
-      await api.reorderStreams(selectedCampaignId, streamIds);
+      const saved = await api.reorderStreams(
+        selectedCampaignId,
+        streamIds,
+        streamsData.revision,
+      );
+      onWrittenRevision?.(saved.revision, streamsData.revision);
       setStreamsData((prev) =>
         prev
           ? {
               ...prev,
+              revision: saved.revision,
               streams: reordered.map((s, idx) => ({
                 ...s,
                 position: idx + 1,
               })),
             }
-          : prev
+          : prev,
       );
       setCampaignActionSuccess("Порядок потоков обновлён");
     } catch (err) {
       setCampaignActionError(
         err instanceof Error
           ? err.message
-          : "Не удалось изменить порядок потоков"
+          : "Не удалось изменить порядок потоков",
       );
     } finally {
       setReorderBusy(false);
@@ -224,26 +228,31 @@ export function useCampaignWorkspace({
     setCampaignActionSuccess(null);
     try {
       const res = isDisabled
-        ? await api.enableCampaign(cmp.id)
-        : await api.disableCampaign(cmp.id);
+        ? await api.enableCampaign(cmp.id, streamsData.revision)
+        : await api.disableCampaign(cmp.id, streamsData.revision);
+      onWrittenRevision?.(res.revision, streamsData.revision);
       setStreamsData((prev) =>
         prev
-          ? { ...prev, campaign: { ...prev.campaign, state: res.state } }
-          : prev
+          ? {
+              ...prev,
+              revision: res.revision,
+              campaign: { ...prev.campaign, state: res.state },
+            }
+          : prev,
       );
       setCampaigns((prev) =>
-        prev.map((c) => (c.id === cmp.id ? { ...c, state: res.state } : c))
+        prev.map((c) => (c.id === cmp.id ? { ...c, state: res.state } : c)),
       );
       setCampaignActionSuccess(
         res.state === "active"
           ? "Кампания включена"
-          : "Кампания поставлена на паузу"
+          : "Кампания поставлена на паузу",
       );
     } catch (err) {
       setCampaignActionError(
         err instanceof Error
           ? err.message
-          : "Не удалось изменить статус кампании"
+          : "Не удалось изменить статус кампании",
       );
     } finally {
       setCampaignBusy(false);
@@ -256,19 +265,26 @@ export function useCampaignWorkspace({
     setCampaignActionError(null);
     setCampaignActionSuccess(null);
     try {
-      const updated = await api.updateCampaign(streamsData.campaign.id, {
-        name: editCmpName.trim(),
-        domain_id: editCmpDomainId ? Number(editCmpDomainId) : undefined,
-        group_id: editCmpGroupId ? Number(editCmpGroupId) : undefined,
-        traffic_source_id: editCmpSourceId
-          ? Number(editCmpSourceId)
-          : undefined,
-      });
+      const updated = await api.updateCampaign(
+        streamsData.campaign.id,
+        {
+          name: editCmpName.trim(),
+          domain_id: editCmpDomainId ? Number(editCmpDomainId) : undefined,
+          group_id: editCmpGroupId ? Number(editCmpGroupId) : undefined,
+          traffic_source_id: editCmpSourceId
+            ? Number(editCmpSourceId)
+            : undefined,
+        },
+        streamsData.revision,
+      );
+      onWrittenRevision?.(updated.revision, streamsData.revision);
       setStreamsData((prev) =>
-        prev ? { ...prev, campaign: updated } : prev
+        prev
+          ? { ...prev, revision: updated.revision, campaign: updated }
+          : prev,
       );
       setCampaigns((prev) =>
-        prev.map((c) => (c.id === updated.id ? updated : c))
+        prev.map((c) => (c.id === updated.id ? updated : c)),
       );
       setEditCampaignOpen(false);
       setCampaignActionSuccess("Параметры кампании обновлены");
@@ -276,7 +292,7 @@ export function useCampaignWorkspace({
       setCampaignActionError(
         err instanceof Error
           ? err.message
-          : "Не удалось обновить параметры кампании"
+          : "Не удалось обновить параметры кампании",
       );
     } finally {
       setCampaignBusy(false);
@@ -288,7 +304,7 @@ export function useCampaignWorkspace({
     const cmp = streamsData.campaign;
     if (
       !window.confirm(
-        `Удалить кампанию #${cmp.id} «${cmp.name}» вместе со всеми потоками? Архива нет.`
+        `Удалить кампанию #${cmp.id} «${cmp.name}» вместе со всеми потоками? Архива нет.`,
       )
     ) {
       return;
@@ -297,7 +313,7 @@ export function useCampaignWorkspace({
     setCampaignActionError(null);
     setCampaignActionSuccess(null);
     try {
-      await api.deleteCampaign(cmp.id);
+      await api.deleteCampaign(cmp.id, streamsData.revision);
       const remaining = campaigns.filter((c) => c.id !== cmp.id);
       setCampaigns(remaining);
       const nextId = remaining[0]?.id ?? null;
@@ -309,142 +325,24 @@ export function useCampaignWorkspace({
       setCampaignActionSuccess(`Кампания #${cmp.id} удалена`);
     } catch (err) {
       setCampaignActionError(
-        err instanceof Error ? err.message : "Не удалось удалить кампанию"
+        err instanceof Error ? err.message : "Не удалось удалить кампанию",
       );
     } finally {
       setCampaignBusy(false);
     }
   };
 
-  const handleCreateStream = async () => {
-    if (!selectedCampaignId) return;
-    setNewStreamBusy(true);
-    setCampaignActionError(null);
-    setCampaignActionSuccess(null);
-    try {
-      const geos = parseGeoList(newStreamGeos);
-      await api.createStream(selectedCampaignId, {
-        name: newStreamName.trim(),
-        stream_type: newStreamType,
-        country_codes: geos,
-        redirect_url:
-          newStreamType === "geo_redirect"
-            ? newStreamRedirectUrl.trim() || undefined
-            : undefined,
-        offer_id:
-          newStreamType === "offers" ? Number(newStreamOfferId) : undefined,
-      });
-      setAddStreamOpen(false);
-      setCampaignActionSuccess("Новый поток создан");
-      void fetchStreamsFromKt(selectedCampaignId);
-    } catch (err) {
-      setCampaignActionError(
-        err instanceof Error ? err.message : "Не удалось создать поток"
-      );
-    } finally {
-      setNewStreamBusy(false);
-    }
-  };
-
-  const handleToggleStreamState = async (stream: StreamInfo) => {
-    if (!selectedCampaignId) return;
-    const isDisabled = stream.state === "disabled";
-    setStreamActionBusyId(stream.id);
-    setCampaignActionError(null);
-    try {
-      const res = isDisabled
-        ? await api.enableStream(stream.id)
-        : await api.disableStream(stream.id);
-      setStreamsData((prev) =>
-        prev
-          ? {
-              ...prev,
-              streams: prev.streams.map((s) =>
-                s.id === stream.id ? { ...s, state: res.state } : s
-              ),
-            }
-          : prev
-      );
-    } catch (err) {
-      setCampaignActionError(
-        err instanceof Error ? err.message : "Не удалось изменить статус потока"
-      );
-    } finally {
-      setStreamActionBusyId(null);
-    }
-  };
-
-  const openStreamEdit = (stream: StreamInfo) => {
-    const countryFilter = stream.filters.find((f) => f.name === "country");
-    const geos = Array.isArray(countryFilter?.payload)
-      ? countryFilter.payload.map(String).join(", ")
-      : "";
-    setEditingStreamId(stream.id);
-    setEditStreamName(stream.name);
-    setEditStreamGeos(geos);
-    setEditStreamRedirectUrl(stream.action_payload || "");
-  };
-
-  const handleSaveStreamEdit = async (stream: StreamInfo) => {
-    if (!selectedCampaignId) return;
-    setStreamActionBusyId(stream.id);
-    setCampaignActionError(null);
-    try {
-      await api.updateStream(stream.id, {
-        name: editStreamName.trim(),
-        country_codes: parseGeoList(editStreamGeos),
-        redirect_url:
-          stream.schema !== "landings" && editStreamRedirectUrl.trim()
-            ? editStreamRedirectUrl.trim()
-            : undefined,
-      });
-      setEditingStreamId(null);
-      setCampaignActionSuccess(`Поток #${stream.id} обновлён`);
-      void fetchStreamsFromKt(selectedCampaignId);
-    } catch (err) {
-      setCampaignActionError(
-        err instanceof Error ? err.message : "Не удалось обновить поток"
-      );
-    } finally {
-      setStreamActionBusyId(null);
-    }
-  };
-
-  const handleDeleteStream = async (stream: StreamInfo) => {
-    if (!selectedCampaignId) return;
-    if (
-      !window.confirm(
-        `Удалить поток #${stream.id} «${stream.name}» из Keitaro?`
-      )
-    ) {
-      return;
-    }
-    setStreamActionBusyId(stream.id);
-    setCampaignActionError(null);
-    try {
-      await api.deleteStream(stream.id);
-      setCampaignActionSuccess(`Поток #${stream.id} удалён`);
-      void fetchStreamsFromKt(selectedCampaignId);
-    } catch (err) {
-      setCampaignActionError(
-        err instanceof Error ? err.message : "Не удалось удалить поток"
-      );
-    } finally {
-      setStreamActionBusyId(null);
-    }
-  };
-
   const confirmSelectCampaign = (
     nextId: number | null,
     anyDirty: boolean,
-    anyPushing: boolean
+    anyPushing: boolean,
   ) => {
     if (anyPushing) return;
     if (
       anyDirty &&
       nextId !== selectedCampaignId &&
       !window.confirm(
-        "Есть несохранённые изменения в черновике. Переключить кампанию и потерять черновик?"
+        "Есть несохранённые изменения в черновике. Переключить кампанию и потерять черновик?",
       )
     ) {
       return;
@@ -457,15 +355,16 @@ export function useCampaignWorkspace({
     if (
       anyDirty &&
       !window.confirm(
-        "Есть несохранённые изменения в черновике. Обновить потоки из Keitaro и сбросить черновик?"
+        "Есть несохранённые изменения в черновике. Обновить потоки из Keitaro и сбросить черновик?",
       )
     ) {
       return;
     }
-    void fetchStreamsFromKt(selectedCampaignId);
+    void fetchStreamsFromKt(selectedCampaignId, false);
   };
 
   return {
+    ...streamActions,
     campaigns,
     campaignsHealth,
     campaignsLoading,
@@ -493,28 +392,6 @@ export function useCampaignWorkspace({
     setEditCmpGroupId,
     editCmpSourceId,
     setEditCmpSourceId,
-    addStreamOpen,
-    setAddStreamOpen,
-    newStreamType,
-    setNewStreamType,
-    newStreamName,
-    setNewStreamName,
-    newStreamGeos,
-    setNewStreamGeos,
-    newStreamRedirectUrl,
-    setNewStreamRedirectUrl,
-    newStreamOfferId,
-    setNewStreamOfferId,
-    newStreamBusy,
-    editingStreamId,
-    setEditingStreamId,
-    editStreamName,
-    setEditStreamName,
-    editStreamGeos,
-    setEditStreamGeos,
-    editStreamRedirectUrl,
-    setEditStreamRedirectUrl,
-    streamActionBusyId,
     reorderBusy,
     filteredCampaigns,
     fetchStreamsFromKt,
@@ -522,11 +399,6 @@ export function useCampaignWorkspace({
     handleToggleCampaignState,
     handleSaveCampaignMeta,
     handleDeleteCampaign,
-    handleCreateStream,
-    handleToggleStreamState,
-    openStreamEdit,
-    handleSaveStreamEdit,
-    handleDeleteStream,
     confirmSelectCampaign,
     confirmFetchStreams,
     activeHealth: streamsData?.health,

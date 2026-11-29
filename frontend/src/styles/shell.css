@@ -1,0 +1,308 @@
+/* Шапка приложения */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.6875rem 1.5rem;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  text-decoration: none;
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.brand-logo {
+  width: 1.625rem;
+  height: 1.625rem;
+  flex-shrink: 0;
+  color: var(--brand-green);
+}
+
+.brand-text strong {
+  display: block;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--brand-green);
+}
+
+.brand-text small {
+  display: block;
+  font-size: 0.6875rem;
+  line-height: 1.25;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.nav-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.1875rem;
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  max-width: 100%;
+}
+
+/* Горизонтальная лента вкладок (много пунктов, mobile-friendly) */
+.nav-tabs-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+}
+
+.nav-tabs-scroll .nav-tab {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
+.main-container .nav-tabs-scroll,
+.stack > .nav-tabs-scroll {
+  width: 100%;
+}
+
+.nav-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.nav-tab:hover {
+  color: var(--text);
+}
+
+.nav-tab.active {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.topbar-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.topbar-control,
+.topbar-select,
+.topbar-input {
+  height: 2rem;
+  width: 8.5rem;
+  padding: 0 0.625rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background-color: var(--panel-2);
+  color: var(--text);
+  font-size: 0.8125rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.topbar-select {
+  padding-right: 2rem;
+  background-position: right 0.625rem center;
+}
+
+.topbar-control:hover:not(:disabled),
+.topbar-select:hover:not(:disabled),
+.topbar-input:hover:not(:disabled) {
+  border-color: var(--line-hover);
+}
+
+.topbar-control::placeholder,
+.topbar-input::placeholder {
+  color: var(--muted);
+}
+
+/* Подписанное поле в шапке: метка + ввод, чтобы не путать со статус-бейджем */
+.topbar-field {
+  display: inline-flex;
+  align-items: stretch;
+  height: 2rem;
+  min-width: 11.75rem;
+  max-width: 14rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background-color: var(--panel-2);
+  overflow: hidden;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.topbar-field:hover,
+.topbar-field:focus-within {
+  border-color: var(--line-hover);
+}
+
+.topbar-field-label {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0 0.5rem 0 0.625rem;
+  border-right: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.topbar-field-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 5.5rem;
+  height: 100%;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+
+.topbar-field-input:focus {
+  outline: none;
+}
+
+.topbar-field-input::placeholder {
+  color: var(--muted);
+}
+
+.mb-md {
+  margin-bottom: 1rem;
+}
+
+.theme-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 2rem;
+  padding: 0.1875rem;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+
+.theme-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5625rem;
+  height: 1.5625rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.theme-option:hover {
+  color: var(--text);
+}
+
+.theme-option[aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.theme-option svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.theme-option .theme-solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+.health-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.6875rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.health-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+}
+
+.health-sep {
+  color: var(--muted);
+  user-select: none;
+}
+
+.health-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+
+.health-dot.ok {
+  background: var(--success);
+}
+
+.health-dot.err {
+  background: var(--danger);
+}
+
+.health-dot.warn {
+  background: var(--warning);
+}
+
+.health-dot.unknown {
+  background: var(--muted);
+  opacity: 0.55;
+}
+
+.health-dot.pending {
+  background: var(--muted);
+}
+

@@ -28,17 +28,30 @@ export function CampaignEditor({
 }: CampaignEditorProps) {
   // Стабильный колбэк через ref: иначе fetchStreamsFromKt меняется каждый
   // рендер и useEffect в workspace уходит в бесконечный FETCH.
-  const initStreamsRef = useRef<(data: CampaignStreamsResponse) => void>(
-    () => undefined
+  const initStreamsRef = useRef<
+    (data: CampaignStreamsResponse, preserveDrafts?: boolean) => void
+  >(() => undefined);
+  const initStreamStatesFromData = useCallback(
+    (data: CampaignStreamsResponse, preserveDrafts?: boolean) => {
+      initStreamsRef.current(data, preserveDrafts);
+    },
+    [],
   );
-  const initStreamStatesFromData = useCallback((data: CampaignStreamsResponse) => {
-    initStreamsRef.current(data);
-  }, []);
+
+  const revisionRef = useRef<
+    (revision?: string | null, previousRevision?: string | null) => void
+  >(() => undefined);
+  const onWrittenRevision = useCallback(
+    (revision?: string | null, previousRevision?: string | null) =>
+      revisionRef.current(revision, previousRevision),
+    [],
+  );
 
   const workspace = useCampaignWorkspace({
     meta,
     initialCampaignId,
     initStreamStatesFromData,
+    onWrittenRevision,
   });
 
   const drafts = useStreamDrafts({
@@ -54,6 +67,7 @@ export function CampaignEditor({
   });
 
   initStreamsRef.current = drafts.initStreamStatesFromData;
+  revisionRef.current = drafts.acceptWrittenRevision;
 
   const {
     streamsData,
@@ -106,17 +120,12 @@ export function CampaignEditor({
     activeHealth,
   } = workspace;
 
-  const {
-    streamStates,
-    anyPushing,
-    anyDirty,
-    splitPresets,
-    splitPresetBusy,
-  } = drafts;
+  const { streamStates, anyPushing, anyDirty, splitPresets, splitPresetBusy } =
+    drafts;
 
   const removedOffersCount = Object.values(streamStates).reduce(
     (acc, st) => acc + st.draft.filter((o) => o.removed).length,
-    0
+    0,
   );
 
   return (
@@ -377,7 +386,7 @@ export function CampaignEditor({
             onTypeChange={(val) => {
               setNewStreamType(val);
               setNewStreamName(
-                val === "geo_redirect" ? "Geo DE" : "Доп. офферы"
+                val === "geo_redirect" ? "Geo DE" : "Доп. офферы",
               );
             }}
             onNameChange={setNewStreamName}
@@ -413,7 +422,9 @@ export function CampaignEditor({
           editStreamRedirectUrl={editStreamRedirectUrl}
           splitPresets={splitPresets}
           splitPresetBusy={splitPresetBusy}
-          onMoveStream={(idx, delta) => void workspace.handleMoveStream(idx, delta)}
+          onMoveStream={(idx, delta) =>
+            void workspace.handleMoveStream(idx, delta)
+          }
           onToggleStreamState={(s) => void workspace.handleToggleStreamState(s)}
           onOpenStreamEdit={workspace.openStreamEdit}
           onCancelStreamEdit={() => setEditingStreamId(null)}

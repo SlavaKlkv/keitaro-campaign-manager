@@ -1,18 +1,7 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { CampaignTemplates } from "./creator/CampaignTemplates";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
-import type {
-  CampaignCreateResponse,
-  CampaignTemplateItem,
-  MetaResponse,
-  OfferItem,
-} from "../types";
+import type { CampaignCreateResponse, MetaResponse, OfferItem } from "../types";
 
 interface CampaignCreatorProps {
   meta: MetaResponse | null;
@@ -50,99 +39,7 @@ export function CampaignCreator({
   const [createdResult, setCreatedResult] =
     useState<CampaignCreateResponse | null>(null);
 
-  const [templates, setTemplates] = useState<CampaignTemplateItem[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
-  const [templateName, setTemplateName] = useState("");
-  const [templateBusy, setTemplateBusy] = useState(false);
-  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
-
   const offerBoxRef = useRef<HTMLDivElement>(null);
-
-  const loadTemplates = useCallback(async () => {
-    try {
-      const items = await api.listTemplates("campaign");
-      setTemplates(items);
-    } catch {
-      /* Не блокируем форму создания при ошибке загрузки шаблонов */
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadTemplates();
-  }, [loadTemplates]);
-
-  const handleApplyTemplate = (idStr: string) => {
-    setSelectedTemplateId(idStr);
-    const tpl = templates.find((t) => String(t.id) === idStr);
-    if (!tpl) return;
-    const p = tpl.payload;
-    if (typeof p.country_code === "string" && p.country_code) {
-      setCountryCode(p.country_code.toUpperCase().slice(0, 2));
-    }
-    if (p.domain_id) setDomainId(String(p.domain_id));
-    if (p.group_id) setGroupId(String(p.group_id));
-    if (p.traffic_source_id) setTrafficSourceId(String(p.traffic_source_id));
-    if (typeof p.name_pattern === "string" && p.name_pattern && !name.trim()) {
-      setName(p.name_pattern);
-    }
-    if (p.offer_id && meta) {
-      const offer = meta.offers.find((o) => o.id === Number(p.offer_id));
-      if (offer) {
-        setSelectedOffer(offer);
-        setOfferQuery(`[${offer.id}] ${offer.name}`);
-      }
-    }
-    setTemplateNotice(`Применён шаблон «${tpl.name}»`);
-  };
-
-  const handleSaveTemplate = async () => {
-    const cleanName = templateName.trim() || name.trim() || `Шаблон ${countryCode}`;
-    setTemplateBusy(true);
-    setTemplateNotice(null);
-    try {
-      const created = await api.createTemplate({
-        name: cleanName,
-        kind: "campaign",
-        payload: {
-          name_pattern: name.trim(),
-          country_code: countryCode.trim().toUpperCase(),
-          offer_id: selectedOffer?.id ?? null,
-          domain_id: domainId ? Number(domainId) : null,
-          group_id: groupId ? Number(groupId) : null,
-          traffic_source_id: trafficSourceId ? Number(trafficSourceId) : null,
-        },
-      });
-      setTemplates((prev) => [created, ...prev]);
-      setSelectedTemplateId(String(created.id));
-      setTemplateName("");
-      setTemplateNotice(`Шаблон «${created.name}» сохранён`);
-    } catch (err) {
-      setSubmitError(
-        err instanceof Error ? err.message : "Не удалось сохранить шаблон"
-      );
-    } finally {
-      setTemplateBusy(false);
-    }
-  };
-
-  const handleDeleteTemplate = async () => {
-    if (!selectedTemplateId) return;
-    setTemplateBusy(true);
-    try {
-      await api.deleteTemplate(Number(selectedTemplateId));
-      setTemplates((prev) =>
-        prev.filter((t) => String(t.id) !== selectedTemplateId)
-      );
-      setSelectedTemplateId("");
-      setTemplateNotice("Шаблон удалён");
-    } catch (err) {
-      setSubmitError(
-        err instanceof Error ? err.message : "Не удалось удалить шаблон"
-      );
-    } finally {
-      setTemplateBusy(false);
-    }
-  };
 
   useEffect(() => {
     if (!meta) return;
@@ -178,7 +75,7 @@ export function CampaignCreator({
     return list
       .filter(
         (offer) =>
-          String(offer.id).includes(q) || offer.name.toLowerCase().includes(q)
+          String(offer.id).includes(q) || offer.name.toLowerCase().includes(q),
       )
       .slice(0, 60);
   }, [meta, offerQuery]);
@@ -201,7 +98,7 @@ export function CampaignCreator({
     const cleanGeo = countryCode.trim().toUpperCase();
     if (!/^[A-Z]{2}$/.test(cleanGeo)) {
       setSubmitError(
-        "GEO-код должен состоять ровно из 2 латинских букв (например, AU, RO, MX)."
+        "GEO-код должен состоять ровно из 2 латинских букв (например, AU, RO, MX).",
       );
       return;
     }
@@ -221,7 +118,7 @@ export function CampaignCreator({
       onCreated(result);
     } catch (err) {
       setSubmitError(
-        err instanceof Error ? err.message : "Не удалось создать кампанию"
+        err instanceof Error ? err.message : "Не удалось создать кампанию",
       );
     } finally {
       setSubmitting(false);
@@ -232,11 +129,11 @@ export function CampaignCreator({
   const normalizedGeo = countryCode.trim().toUpperCase();
   const offerGeoMismatch = Boolean(
     selectedOffer &&
-      normalizedGeo.length === 2 &&
-      selectedOffer.country.length > 0 &&
-      !selectedOffer.country.some(
-        (c) => c.trim().toUpperCase() === normalizedGeo
-      )
+    normalizedGeo.length === 2 &&
+    selectedOffer.country.length > 0 &&
+    !selectedOffer.country.some(
+      (c) => c.trim().toUpperCase() === normalizedGeo,
+    ),
   );
 
   return (
@@ -248,8 +145,8 @@ export function CampaignCreator({
             <h1 className="page-title">Новая кампания</h1>
             <p className="muted-copy">
               Создаёт кампанию с ротацией «По позиции» и моделью затрат CPC:
-              Flow 1 перехватывает выбранный GEO и редиректит на безопасный
-              URL, Flow 2 ведёт на выбранный оффер (100%).
+              Flow 1 перехватывает выбранный GEO и редиректит на безопасный URL,
+              Flow 2 ведёт на выбранный оффер (100%).
             </p>
           </div>
           <div className="btn-row">
@@ -276,76 +173,42 @@ export function CampaignCreator({
           </div>
         )}
 
-        <div
-          className="form-grid"
-          style={{
-            marginBottom: "1rem",
-            paddingBottom: "1rem",
-            borderBottom: "1px solid var(--line-soft)",
+        <CampaignTemplates
+          payload={{
+            name_pattern: name.trim(),
+            country_code: countryCode.trim().toUpperCase(),
+            offer_id: selectedOffer?.id ?? null,
+            domain_id: domainId ? Number(domainId) : null,
+            group_id: groupId ? Number(groupId) : null,
+            traffic_source_id: trafficSourceId ? Number(trafficSourceId) : null,
           }}
-        >
-          <div className="field">
-            <label htmlFor="cmp-template-select">Шаблон кампании</label>
-            <div className="btn-row">
-              <select
-                id="cmp-template-select"
-                value={selectedTemplateId}
-                onChange={(e) => handleApplyTemplate(e.target.value)}
-                disabled={templateBusy}
-              >
-                <option value="">
-                  {templates.length === 0
-                    ? "Нет сохранённых шаблонов"
-                    : "Выберите шаблон для автозаполнения…"}
-                </option>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-              {selectedTemplateId && (
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
-                  disabled={templateBusy}
-                  onClick={() => void handleDeleteTemplate()}
-                >
-                  Удалить
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="field">
-            <label htmlFor="cmp-template-name">
-              Сохранить текущие настройки как шаблон
-            </label>
-            <div className="btn-row">
-              <input
-                id="cmp-template-name"
-                type="text"
-                placeholder="Название шаблона…"
-                value={templateName}
-                onChange={(e) => setTemplateName(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={templateBusy}
-                onClick={() => void handleSaveTemplate()}
-              >
-                {templateBusy ? "Сохранение…" : "Сохранить шаблон"}
-              </button>
-            </div>
-          </div>
-
-          {templateNotice && (
-            <div className="alert alert-success field-span-2" role="status">
-              {templateNotice}
-            </div>
-          )}
-        </div>
+          onApply={(p) => {
+            if (typeof p.country_code === "string" && p.country_code) {
+              setCountryCode(p.country_code.toUpperCase().slice(0, 2));
+            }
+            if (p.domain_id) setDomainId(String(p.domain_id));
+            if (p.group_id) setGroupId(String(p.group_id));
+            if (p.traffic_source_id)
+              setTrafficSourceId(String(p.traffic_source_id));
+            if (
+              typeof p.name_pattern === "string" &&
+              p.name_pattern &&
+              !name.trim()
+            ) {
+              setName(p.name_pattern);
+            }
+            if (p.offer_id && meta) {
+              const offer = meta.offers.find(
+                (o) => o.id === Number(p.offer_id),
+              );
+              if (offer) {
+                setSelectedOffer(offer);
+                setOfferQuery(`[${offer.id}] ${offer.name}`);
+              }
+            }
+          }}
+          onError={setSubmitError}
+        />
 
         <form className="form-grid" onSubmit={handleSubmit}>
           <div className="field field-span-2">

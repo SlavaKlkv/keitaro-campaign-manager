@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSplitPresets } from "./useSplitPresets";
+import { useEditorShortcuts } from "./useEditorShortcuts";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
 import type {
   CampaignStreamsResponse,
-  CampaignTemplateItem,
   MetaResponse,
   OfferItem,
   PendingRollback,
-  StreamInfo,
 } from "../../types";
 import {
   isStreamDraftDirty,
@@ -22,7 +22,10 @@ interface UseStreamDraftsParams {
   pendingRollback?: PendingRollback | null;
   onClearPendingRollback?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
-  fetchStreamsFromKt: (campaignId: number) => Promise<void>;
+  fetchStreamsFromKt: (
+    campaignId: number,
+    preserveDrafts?: boolean,
+  ) => Promise<void>;
   setCampaignActionError: (msg: string | null) => void;
   setCampaignActionSuccess: (msg: string | null) => void;
 }
@@ -40,20 +43,41 @@ export function useStreamDrafts({
   setCampaignActionSuccess,
 }: UseStreamDraftsParams) {
   const [streamStates, setStreamStates] = useState<Record<number, StreamState>>(
-    {}
+    {},
   );
-  const [splitPresets, setSplitPresets] = useState<CampaignTemplateItem[]>([]);
-  const [splitPresetBusy, setSplitPresetBusy] = useState(false);
+  const {
+    splitPresets,
+    splitPresetBusy,
+    handleSaveSplitPreset,
+    handleApplySplitPreset,
+  } = useSplitPresets({
+    meta,
+    streamStates,
+    setStreamStates,
+    setCampaignActionError,
+    setCampaignActionSuccess,
+  });
 
   const initStreamStatesFromData = useCallback(
-    (data: CampaignStreamsResponse) => {
+    (data: CampaignStreamsResponse, preserveDrafts = false) => {
       setStreamStates((prev) => {
         const next: Record<number, StreamState> = {};
         for (const stream of data.streams) {
-          const prevOffers = prev[stream.id]?.draft ?? [];
+          const previous = prev[stream.id];
+          if (
+            preserveDrafts &&
+            previous &&
+            (previous.pushing ||
+              isStreamDraftDirty(previous.draft, previous.baseline))
+          ) {
+            next[stream.id] = previous;
+            continue;
+          }
+          const prevOffers = previous?.draft ?? [];
           const offers = toDraftOffers(stream, prevOffers);
           next[stream.id] = {
             baseline: offers,
+            baselineRevision: data.revision,
             draft: offers,
             validationError: null,
             pushing: false,
@@ -68,27 +92,14 @@ export function useStreamDrafts({
         return next;
       });
     },
-    []
+    [],
   );
-
-  const loadSplitPresets = useCallback(async () => {
-    try {
-      const items = await api.listTemplates("split");
-      setSplitPresets(items);
-    } catch {
-      /* Игнорируем ошибку загрузки пресетов, чтобы не блокировать редактор */
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadSplitPresets();
-  }, [loadSplitPresets]);
 
   useEffect(() => {
     if (!pendingRollback || !streamsData) return;
     if (streamsData.campaign.id !== pendingRollback.campaignId) return;
     const targetStream = streamsData.streams.find(
-      (s) => s.id === pendingRollback.streamId
+      (s) => s.id === pendingRollback.streamId,
     );
     if (!targetStream) return;
 
@@ -99,7 +110,7 @@ export function useStreamDrafts({
       const snapshotActiveMap = new Map(
         pendingRollback.offers
           .filter((o) => o.state !== "disabled")
-          .map((o) => [o.offer_id, o])
+          .map((o) => [o.offer_id, o]),
       );
 
       const nextDraft: DraftOffer[] = [];
@@ -158,15 +169,15 @@ export function useStreamDrafts({
 
   const anyPushing = useMemo(
     () => Object.values(streamStates).some((s) => s.pushing),
-    [streamStates]
+    [streamStates],
   );
 
   const anyDirty = useMemo(
     () =>
       Object.values(streamStates).some((s) =>
-        isStreamDraftDirty(s.draft, s.baseline)
+        isStreamDraftDirty(s.draft, s.baseline),
       ),
-    [streamStates]
+    [streamStates],
   );
 
   useEffect(() => {
@@ -180,12 +191,12 @@ export function useStreamDrafts({
     streamId: number,
     updater: (
       prevDraft: DraftOffer[],
-      prevState: StreamState
+      prevState: StreamState,
     ) => {
       offers: DraftOffer[];
       extra?: Partial<StreamState>;
       fixedOfferId?: number;
-    }
+    },
   ) => {
     setStreamStates((prev) => {
       const current = prev[streamId];
@@ -209,7 +220,7 @@ export function useStreamDrafts({
   const handleTogglePin = (streamId: number, offerId: number) => {
     updateStreamDraft(streamId, (draft) => ({
       offers: draft.map((o) =>
-        o.offer_id === offerId ? { ...o, pinned: !o.pinned } : o
+        o.offer_id === offerId ? { ...o, pinned: !o.pinned } : o,
       ),
     }));
   };
@@ -217,14 +228,14 @@ export function useStreamDrafts({
   const handleShareChange = (
     streamId: number,
     offerId: number,
-    raw: string
+    raw: string,
   ) => {
     const parsed =
       raw === "" ? 0 : Math.max(0, Math.min(100, Math.trunc(Number(raw))));
     const nextShare = Number.isNaN(parsed) ? 0 : parsed;
     updateStreamDraft(streamId, (draft) => ({
       offers: draft.map((o) =>
-        o.offer_id === offerId ? { ...o, share: nextShare } : o
+        o.offer_id === offerId ? { ...o, share: nextShare } : o,
       ),
       fixedOfferId: offerId,
     }));
@@ -235,7 +246,7 @@ export function useStreamDrafts({
       offers: draft.map((o) =>
         o.offer_id === offerId
           ? { ...o, removed: true, pinned: false, share: 0 }
-          : o
+          : o,
       ),
     }));
   };
@@ -245,7 +256,7 @@ export function useStreamDrafts({
       offers: draft.map((o) =>
         o.offer_id === offerId
           ? { ...o, removed: false, pinned: false, removedExternally: false }
-          : o
+          : o,
       ),
     }));
   };
@@ -259,8 +270,13 @@ export function useStreamDrafts({
       const nextOffers = existing
         ? draft.map((o) =>
             o.offer_id === picked.id
-              ? { ...o, removed: false, pinned: false, removedExternally: false }
-              : o
+              ? {
+                  ...o,
+                  removed: false,
+                  pinned: false,
+                  removedExternally: false,
+                }
+              : o,
           )
         : [
             ...draft,
@@ -323,22 +339,35 @@ export function useStreamDrafts({
     }));
 
     try {
-      await api.updateStreamOffers(
+      const saved = await api.updateStreamOffers(
         selectedCampaignId,
         streamId,
         activeOffers.map((o) => ({
           offer_id: o.offer_id,
           share: o.share,
-        }))
+        })),
+        current.baselineRevision,
       );
       setStreamStates((prev) => {
         const st = prev[streamId];
         if (!st) return prev;
         return {
-          ...prev,
+          ...Object.fromEntries(
+            Object.entries(prev).map(([id, state]) => [
+              id,
+              {
+                ...state,
+                baselineRevision:
+                  state.baselineRevision === current.baselineRevision
+                    ? (saved.revision ?? state.baselineRevision)
+                    : state.baselineRevision,
+              },
+            ]),
+          ),
           [streamId]: {
             ...st,
             baseline: sentSnapshot,
+            baselineRevision: saved.revision ?? st.baselineRevision,
             pushing: false,
             rollbackNotice: null,
             pushSuccess: "Изменения сохранены в Keitaro",
@@ -365,159 +394,12 @@ export function useStreamDrafts({
     }
   };
 
-  // Актуальные значения через ref: слушатель keydown один раз, без перерегистрации на каждый рендер
-  const hotkeysRef = useRef({
+  useEditorShortcuts({
     streamsData,
     streamStates,
     push: handlePushToKt,
     cancel: handleCancelDraft,
   });
-  hotkeysRef.current = {
-    streamsData,
-    streamStates,
-    push: handlePushToKt,
-    cancel: handleCancelDraft,
-  };
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const { streamsData: data, streamStates: states, push, cancel } =
-        hotkeysRef.current;
-      const isSave =
-        (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";
-      if (isSave) {
-        const dirtyStream = data?.streams.find((stream) => {
-          const st = states[stream.id];
-          if (!st || stream.schema !== "landings") return false;
-          const activeSum = st.draft
-            .filter((o) => !o.removed)
-            .reduce((acc, o) => acc + o.share, 0);
-          return (
-            isStreamDraftDirty(st.draft, st.baseline) &&
-            !st.pushing &&
-            !st.validationError &&
-            activeSum === 100
-          );
-        });
-        if (dirtyStream) {
-          event.preventDefault();
-          void push(dirtyStream.id);
-        }
-        return;
-      }
-
-      if (event.key === "Escape") {
-        const dirtyStreams =
-          data?.streams.filter((stream) => {
-            const st = states[stream.id];
-            return (
-              st && !st.pushing && isStreamDraftDirty(st.draft, st.baseline)
-            );
-          }) ?? [];
-        if (dirtyStreams.length > 0) {
-          event.preventDefault();
-          for (const stream of dirtyStreams) {
-            cancel(stream.id);
-          }
-        }
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  const handleSaveSplitPreset = async (stream: StreamInfo) => {
-    const st = streamStates[stream.id];
-    if (!st) return;
-    const activeOffers = st.draft.filter((o) => !o.removed && o.share > 0);
-    if (activeOffers.length === 0) return;
-
-    const presetName = window.prompt(
-      "Название пресета сплита:",
-      `${stream.name} (${activeOffers.map((o) => `${o.share}%`).join("/")})`
-    );
-    if (!presetName || !presetName.trim()) return;
-
-    setSplitPresetBusy(true);
-    setCampaignActionError(null);
-    try {
-      const created = await api.createTemplate({
-        name: presetName.trim(),
-        kind: "split",
-        payload: {
-          offers: activeOffers.map((o) => ({
-            offer_id: o.offer_id,
-            name: o.name,
-            share: o.share,
-          })),
-        },
-      });
-      setSplitPresets((prev) => [created, ...prev]);
-      setCampaignActionSuccess(`Пресет сплита «${created.name}» сохранён`);
-    } catch (err) {
-      setCampaignActionError(
-        err instanceof Error
-          ? err.message
-          : "Не удалось сохранить пресет сплита"
-      );
-    } finally {
-      setSplitPresetBusy(false);
-    }
-  };
-
-  const handleApplySplitPreset = (streamId: number, presetIdStr: string) => {
-    const preset = splitPresets.find((p) => String(p.id) === presetIdStr);
-    if (!preset) return;
-    const rawOffers = Array.isArray(preset.payload.offers)
-      ? preset.payload.offers
-      : [];
-    const presetOffers: DraftOffer[] = [];
-    for (const item of rawOffers) {
-      if (typeof item !== "object" || item === null) continue;
-      const obj = item as Record<string, unknown>;
-      const oid = Number(obj.offer_id);
-      const share = Number(obj.share);
-      if (!oid || Number.isNaN(oid) || Number.isNaN(share)) continue;
-      const catalogOffer = meta?.offers.find((o) => o.id === oid);
-      presetOffers.push({
-        offer_id: oid,
-        name:
-          catalogOffer?.name ??
-          (typeof obj.name === "string" ? obj.name : `Offer #${oid}`),
-        share,
-        pinned: true,
-        removed: false,
-        country: catalogOffer?.country ?? [],
-      });
-    }
-    if (presetOffers.length === 0) return;
-
-    setStreamStates((prev) => {
-      const st = prev[streamId];
-      if (!st || st.pushing) return prev;
-      const presetIds = new Set(presetOffers.map((o) => o.offer_id));
-      const keptRemoved: DraftOffer[] = st.baseline
-        .filter((b) => !presetIds.has(b.offer_id))
-        .map((b) => ({ ...b, share: 0, pinned: false, removed: true }));
-      const nextDraft = [...presetOffers, ...keptRemoved];
-      const activeSum = presetOffers.reduce((acc, o) => acc + o.share, 0);
-      return {
-        ...prev,
-        [streamId]: {
-          ...st,
-          draft: nextDraft,
-          validationError:
-            activeSum !== 100
-              ? `Сумма долей пресета равна ${activeSum}% (нужно 100%)`
-              : null,
-          pushError: null,
-          pushSuccess: null,
-          rollbackNotice: `Применён пресет «${preset.name}». Нажмите PUSH TO KT для сохранения.`,
-        },
-      };
-    });
-  };
 
   const setAddQueryFocus = (streamId: number) => {
     setStreamStates((prev) => ({
@@ -553,7 +435,29 @@ export function useStreamDrafts({
     }));
   };
 
+  const acceptWrittenRevision = (
+    revision?: string | null,
+    previousRevision?: string | null,
+  ) => {
+    if (!revision) return;
+    setStreamStates((prev) =>
+      Object.fromEntries(
+        Object.entries(prev).map(([id, state]) => [
+          id,
+          {
+            ...state,
+            baselineRevision:
+              state.baselineRevision === previousRevision
+                ? revision
+                : state.baselineRevision,
+          },
+        ]),
+      ),
+    );
+  };
+
   return {
+    acceptWrittenRevision,
     streamStates,
     setStreamStates,
     initStreamStatesFromData,

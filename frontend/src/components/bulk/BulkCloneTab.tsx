@@ -1,3 +1,4 @@
+import { useCampaignVersions } from "./useCampaignVersions";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import type { CampaignSummary, CloneGeosResponse } from "../../types";
@@ -18,7 +19,9 @@ export function BulkCloneTab({
   const [cloneGeosRaw, setCloneGeosRaw] = useState("DE, FR, ES");
   const [cloneSubmitting, setCloneSubmitting] = useState(false);
   const [cloneError, setCloneError] = useState<string | null>(null);
-  const [cloneResult, setCloneResult] = useState<CloneGeosResponse | null>(null);
+  const [cloneResult, setCloneResult] = useState<CloneGeosResponse | null>(
+    null,
+  );
 
   useEffect(() => {
     setCloneCampaignId((prev) =>
@@ -26,12 +29,17 @@ export function BulkCloneTab({
         ? prev
         : campaigns.length > 0
           ? String(campaigns[0].id)
-          : ""
+          : "",
     );
   }, [campaigns]);
 
+  const baseline = useCampaignVersions(
+    cloneCampaignId ? [Number(cloneCampaignId)] : [],
+  );
+
   const handleCloneGeos = async (e: FormEvent) => {
     e.preventDefault();
+    if (baseline.loading || baseline.error) return;
     setCloneError(null);
     setCloneResult(null);
 
@@ -46,12 +54,16 @@ export function BulkCloneTab({
 
     setCloneSubmitting(true);
     try {
-      const res = await api.cloneCampaignToGeos(Number(cloneCampaignId), geos);
+      const res = await api.cloneCampaignToGeos(
+        Number(cloneCampaignId),
+        geos,
+        baseline.versions,
+      );
       setCloneResult(res);
       void onReloadCampaigns();
     } catch (err) {
       setCloneError(
-        err instanceof Error ? err.message : "Ошибка клонирования на GEO"
+        err instanceof Error ? err.message : "Ошибка клонирования на GEO",
       );
     } finally {
       setCloneSubmitting(false);
@@ -99,6 +111,23 @@ export function BulkCloneTab({
           />
         </div>
 
+        {(baseline.error || cloneError) && (
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={cloneSubmitting || baseline.loading}
+            onClick={() => {
+              baseline.reload();
+            }}
+          >
+            Обновить версии кампаний
+          </button>
+        )}
+        {baseline.error && (
+          <div className="alert alert-danger" role="alert">
+            {baseline.error}
+          </div>
+        )}
         {cloneError && (
           <div className="alert alert-danger field-span-2" role="alert">
             {cloneError}
@@ -109,7 +138,12 @@ export function BulkCloneTab({
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={cloneSubmitting || !cloneCampaignId}
+            disabled={
+              cloneSubmitting ||
+              baseline.loading ||
+              Boolean(baseline.error) ||
+              !cloneCampaignId
+            }
           >
             {cloneSubmitting ? "Клонирование…" : "Клонировать по GEO"}
           </button>

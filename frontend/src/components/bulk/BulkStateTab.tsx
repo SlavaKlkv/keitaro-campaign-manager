@@ -1,3 +1,4 @@
+import { useCampaignVersions } from "./useCampaignVersions";
 import { useState } from "react";
 import { api } from "../../api/client";
 import type {
@@ -28,26 +29,34 @@ export function BulkStateTab({
   const [stateResult, setStateResult] =
     useState<BulkCampaignStateResponse | null>(null);
 
+  const baseline = useCampaignVersions(selectedStateIds);
+
   const toggleStateSelection = (cid: number) => {
     setSelectedStateIds((prev) =>
-      prev.includes(cid) ? prev.filter((id) => id !== cid) : [...prev, cid]
+      prev.includes(cid) ? prev.filter((id) => id !== cid) : [...prev, cid],
     );
   };
 
   const handleBulkState = async (action: "enable" | "disable") => {
-    if (selectedStateIds.length === 0) return;
+    if (selectedStateIds.length === 0 || baseline.loading || baseline.error)
+      return;
     setStateBusy(true);
     setStateError(null);
     setStateResult(null);
     try {
-      const res = await api.bulkUpdateCampaignState(selectedStateIds, action);
+      const res = await api.bulkUpdateCampaignState(
+        selectedStateIds,
+        action,
+        baseline.versions,
+      );
       setStateResult(res);
+      baseline.reload();
       void onReloadCampaigns();
     } catch (err) {
       setStateError(
         err instanceof Error
           ? err.message
-          : "Не удалось обновить статусы кампаний"
+          : "Не удалось обновить статусы кампаний",
       );
     } finally {
       setStateBusy(false);
@@ -82,9 +91,9 @@ export function BulkStateTab({
             setSelectedStateIds(
               campaigns
                 .filter(
-                  (c) => campaignsHealth[String(c.id)]?.status === "error"
+                  (c) => campaignsHealth[String(c.id)]?.status === "error",
                 )
-                .map((c) => c.id)
+                .map((c) => c.id),
             )
           }
         >
@@ -100,7 +109,7 @@ export function BulkStateTab({
               setSelectedStateIds(
                 campaigns
                   .filter((c) => String(c.group_id ?? "") === gid)
-                  .map((c) => c.id)
+                  .map((c) => c.id),
               );
             }
           }}
@@ -173,9 +182,7 @@ export function BulkStateTab({
                               : "status-danger"
                         }`}
                       >
-                        {h.status === "ok"
-                          ? "OK"
-                          : `${h.issues.length} пробл.`}
+                        {h.status === "ok" ? "OK" : `${h.issues.length} пробл.`}
                       </span>
                     ) : (
                       "—"
@@ -192,7 +199,12 @@ export function BulkStateTab({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={stateBusy || selectedStateIds.length === 0}
+          disabled={
+            stateBusy ||
+            baseline.loading ||
+            Boolean(baseline.error) ||
+            selectedStateIds.length === 0
+          }
           onClick={() => void handleBulkState("enable")}
         >
           Включить ({selectedStateIds.length})
@@ -200,13 +212,35 @@ export function BulkStateTab({
         <button
           type="button"
           className="btn btn-danger"
-          disabled={stateBusy || selectedStateIds.length === 0}
+          disabled={
+            stateBusy ||
+            baseline.loading ||
+            Boolean(baseline.error) ||
+            selectedStateIds.length === 0
+          }
           onClick={() => void handleBulkState("disable")}
         >
           На паузу ({selectedStateIds.length})
         </button>
       </div>
 
+      {(baseline.error || stateError) && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={stateBusy || baseline.loading}
+          onClick={() => {
+            baseline.reload();
+          }}
+        >
+          Обновить версии кампаний
+        </button>
+      )}
+      {baseline.error && (
+        <div className="alert alert-danger" role="alert">
+          {baseline.error}
+        </div>
+      )}
       {stateError && (
         <div
           className="alert alert-danger"
