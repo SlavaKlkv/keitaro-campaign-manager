@@ -7,10 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.cache import meta_cache
 from app.config import get_settings
+from app.demo_keitaro import DemoKeitaroClient
 from app.deps import get_keitaro_client
-from app.keitaro import KeitaroClient, KeitaroError
+from app.keitaro import KeitaroClientProtocol, KeitaroError
 from app.keitaro_helpers import extract_rows, pick_default_id
-from app.profiles import current_profile_id, list_configured_profiles, resolve_profile
+from app.profiles import get_active_profile_id, list_configured_profiles, resolve_profile
 from app.schemas import DomainItem, GroupItem, KeitaroProfileInfo, MetaResponse, OfferItem, TrafficSourceItem
 
 router = APIRouter(prefix="", tags=["meta"])
@@ -31,14 +32,15 @@ def _resolve_default_id(
 @router.get("/meta", response_model=MetaResponse)
 async def get_meta(
     refresh: bool = Query(default=False, description="Принудительно сбросить кэш и обновить справочники из Keitaro"),
-    client: KeitaroClient = Depends(get_keitaro_client),
+    client: KeitaroClientProtocol = Depends(get_keitaro_client),
 ) -> MetaResponse:
     """Параллельно загружает справочники из Keitaro с кэшированием по KEITARO_CACHE_TTL_SECONDS."""
     settings = get_settings()
     profile = resolve_profile(settings)
+    is_demo = profile.demo_mode or isinstance(client, DemoKeitaroClient)
     base_url = getattr(client, "base_url", None) or profile.base_url or settings.keitaro_base_url
-    active_profile = current_profile_id.get() or "default"
-    cache_key = f"{active_profile}:{'demo' if profile.demo_mode else 'live'}:{base_url}:{type(client).__name__}"
+    active_profile = get_active_profile_id()
+    cache_key = f"{active_profile}:{'demo' if is_demo else 'live'}:{base_url}:{type(client).__name__}"
 
     if not refresh and settings.keitaro_cache_ttl_seconds > 0:
         cached = meta_cache.get(cache_key)
@@ -116,7 +118,7 @@ async def get_meta(
             "traffic_source_id": _resolve_default_id(source_rows, settings.default_traffic_source_id, ("FORTESTS",)),
         },
         campaign_name_prefix=settings.campaign_name_prefix,
-        demo_mode=profile.demo_mode,
+        demo_mode=is_demo,
         cached=False,
         cached_at=None,
     )

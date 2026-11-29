@@ -3,7 +3,7 @@
 import csv
 import io
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import Select, desc, func, or_, select
@@ -12,34 +12,36 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import OperationLog
 from app.schemas import OperationLogItem
+from app.services.keitaro_ops import escape_like, sanitize_csv_cell
 
 router = APIRouter(prefix="/logs", tags=["logs"])
 
 
 def _apply_log_filters(
-    stmt: Select[OperationLog],
+    stmt: Select[Any],
     *,
     operation: str | None,
     resource_id: int | None,
     status: str | None,
     actor: str | None,
     search: str | None,
-) -> Select[OperationLog]:
+) -> Select[Any]:
     if operation:
         stmt = stmt.where(OperationLog.operation == operation)
     if resource_id is not None:
         stmt = stmt.where(OperationLog.resource_id == resource_id)
     if status:
         stmt = stmt.where(OperationLog.status == status)
-    if actor:
-        stmt = stmt.where(OperationLog.actor.ilike(f"%{actor.strip()}%"))
+    if actor and actor.strip():
+        escaped_actor = escape_like(actor.strip())
+        stmt = stmt.where(OperationLog.actor.ilike(f"%{escaped_actor}%", escape="\\"))
     if search and search.strip():
-        q = f"%{search.strip()}%"
+        q = f"%{escape_like(search.strip())}%"
         stmt = stmt.where(
             or_(
-                OperationLog.summary.ilike(q),
-                OperationLog.operation.ilike(q),
-                OperationLog.actor.ilike(q),
+                OperationLog.summary.ilike(q, escape="\\"),
+                OperationLog.operation.ilike(q, escape="\\"),
+                OperationLog.actor.ilike(q, escape="\\"),
             )
         )
     return stmt
@@ -72,7 +74,18 @@ def list_operation_logs(
     db: Session = Depends(get_db),
 ) -> list[OperationLogItem]:
     """Возвращает записи журнала операций с фильтрами, пагинацией и X-Total-Count."""
-    base_stmt = _apply_log_filters(
+    count_stmt = _apply_log_filters(
+        select(func.count(OperationLog.id)),
+        operation=operation,
+        resource_id=resource_id,
+        status=status,
+        actor=actor,
+        search=search,
+    )
+    total = db.scalar(count_stmt) or 0
+    response.headers["X-Total-Count"] = str(total)
+
+    data_stmt = _apply_log_filters(
         select(OperationLog),
         operation=operation,
         resource_id=resource_id,
@@ -80,10 +93,7 @@ def list_operation_logs(
         actor=actor,
         search=search,
     )
-    total = db.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0
-    response.headers["X-Total-Count"] = str(total)
-
-    rows = db.scalars(base_stmt.order_by(desc(OperationLog.id)).offset(offset).limit(limit)).all()
+    rows = db.scalars(data_stmt.order_by(desc(OperationLog.id)).offset(offset).limit(limit)).all()
     return [_to_item(row) for row in rows]
 
 
@@ -126,12 +136,12 @@ def export_operation_logs(
             [
                 item.id,
                 item.created_at.isoformat(),
-                item.operation,
-                item.resource_type,
+                sanitize_csv_cell(item.operation),
+                sanitize_csv_cell(item.resource_type),
                 item.resource_id if item.resource_id is not None else "",
-                item.status,
-                item.actor or "",
-                item.summary,
+                sanitize_csv_cell(item.status),
+                sanitize_csv_cell(item.actor or ""),
+                sanitize_csv_cell(item.summary),
             ]
         )
     return Response(

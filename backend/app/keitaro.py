@@ -1,27 +1,62 @@
 """Асинхронный HTTP-клиент для работы с Keitaro Admin API v1."""
 
 import asyncio
-from typing import Any
+import logging
+from typing import Any, Protocol
 
 import httpx
 
 from app.config import Settings
 
-_RETRYABLE_STATUS_CODES = {429, 502, 503, 504}
+logger = logging.getLogger(__name__)
+
+_RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
 
 
-def _retry_delay_seconds(response: httpx.Response, attempt: int) -> float:
-    """Вычисляет задержку перед повторным GET-запросом с учётом Retry-After."""
-    if response.status_code == 429:
-        raw_retry_after = response.headers.get("Retry-After")
-        if raw_retry_after is not None:
-            try:
-                parsed = float(raw_retry_after.strip())
-                if parsed >= 0:
-                    return min(parsed, 2.0)
-            except ValueError:
-                pass
-    return 0.1 * (2**attempt)
+class KeitaroClientProtocol(Protocol):
+    """Единый интерфейс для реального KeitaroClient и in-memory DemoKeitaroClient."""
+
+    base_url: str
+
+    async def close(self) -> None: ...
+
+    async def list_campaigns(self, limit: int | None = None, offset: int | None = None) -> Any: ...
+
+    async def get_campaign(self, campaign_id: int) -> Any: ...
+
+    async def create_campaign(self, payload: dict[str, Any]) -> Any: ...
+
+    async def update_campaign(self, campaign_id: int, payload: dict[str, Any]) -> Any: ...
+
+    async def delete_campaign(self, campaign_id: int) -> Any: ...
+
+    async def enable_campaign(self, campaign_id: int) -> Any: ...
+
+    async def disable_campaign(self, campaign_id: int) -> Any: ...
+
+    async def list_campaign_streams(self, campaign_id: int) -> Any: ...
+
+    async def create_stream(self, payload: dict[str, Any]) -> Any: ...
+
+    async def get_stream(self, stream_id: int) -> Any: ...
+
+    async def update_stream(self, stream_id: int, payload: dict[str, Any]) -> Any: ...
+
+    async def delete_stream(self, stream_id: int) -> Any: ...
+
+    async def enable_stream(self, stream_id: int) -> Any: ...
+
+    async def disable_stream(self, stream_id: int) -> Any: ...
+
+    async def list_offers(self) -> Any: ...
+
+    async def get_offer(self, offer_id: int) -> Any: ...
+
+    async def list_groups(self, group_type: str = "campaigns") -> Any: ...
+
+    async def list_domains(self) -> Any: ...
+
+    async def list_traffic_sources(self) -> Any: ...
 
 
 class KeitaroError(Exception):
@@ -57,8 +92,19 @@ def _extract_error_detail(response: httpx.Response) -> str:
     return f"HTTP {response.status_code}"
 
 
+def _parse_retry_after(header_value: str | None) -> float | None:
+    """Разбирает числовой заголовок Retry-After с ограничением сверху до 2.0 с."""
+    if not header_value:
+        return None
+    try:
+        seconds = float(header_value.strip())
+    except ValueError:
+        return None
+    return min(max(0.0, seconds), 2.0)
+
+
 class KeitaroClient:
-    """Обёртка над httpx.AsyncClient с авторизацией по заголовку Api-Key."""
+    """Обёртка над httpx.AsyncClient с авторизацией по заголовку Api-Key и ретраями GET."""
 
     def __init__(
         self,
@@ -67,20 +113,26 @@ class KeitaroClient:
         base_url: str | None = None,
         api_key: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
-        max_retries: int = 2,
+        max_retries: int | None = None,
+        retry_backoff_seconds: float = 0.15,
     ) -> None:
         resolved_base = (
             Settings.normalize_keitaro_base_url(base_url) if base_url is not None else settings.keitaro_base_url
         )
         resolved_key = api_key if api_key is not None else settings.keitaro_api_key.get_secret_value()
         self.base_url = resolved_base.rstrip("/")
-        self._max_retries = max(0, max_retries)
-        self._client = httpx.AsyncClient(
-            base_url=f"{self.base_url}/admin_api/v1/",
-            headers={"Api-Key": resolved_key},
-            timeout=settings.keitaro_timeout_seconds,
-            transport=transport,
-        )
+        self._max_retries = settings.keitaro_max_retries if max_retries is None else max(0, max_retries)
+        self._retry_backoff_seconds = max(0.0, retry_backoff_seconds)
+
+        client_kwargs: dict[str, Any] = {
+            "base_url": f"{self.base_url}/admin_api/v1/",
+            "headers": {"Api-Key": resolved_key},
+            "timeout": settings.keitaro_timeout_seconds,
+            "transport": transport,
+        }
+        if transport is None:
+            client_kwargs["limits"] = httpx.Limits(max_connections=50, max_keepalive_connections=20)
+        self._client = httpx.AsyncClient(**client_kwargs)
 
     async def __aenter__(self) -> KeitaroClient:
         return self
@@ -91,6 +143,13 @@ class KeitaroClient:
     async def close(self) -> None:
         """Закрывает внутренний пул соединений httpx."""
         await self._client.aclose()
+
+    def _compute_retry_delay(self, attempt: int, response: httpx.Response | None = None) -> float:
+        if response is not None and response.status_code == 429:
+            retry_after = _parse_retry_after(response.headers.get("Retry-After"))
+            if retry_after is not None:
+                return retry_after
+        return self._retry_backoff_seconds * (2**attempt)
 
     async def _request(
         self,
@@ -114,11 +173,34 @@ class KeitaroClient:
                 )
             except httpx.TimeoutException as exc:
                 raise KeitaroError("Превышено время ожидания ответа от Keitaro API", status_code=504) from exc
+            except (httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+                if is_idempotent_get and attempt + 1 < attempts:
+                    delay = self._compute_retry_delay(attempt)
+                    logger.warning(
+                        "Сбой соединения при GET %s (попытка %d/%d), повтор через %.2f с: %s",
+                        path,
+                        attempt + 1,
+                        attempts,
+                        delay,
+                        exc,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                raise KeitaroError("Не удалось подключиться к серверу Keitaro API", status_code=502) from exc
             except httpx.RequestError as exc:
                 raise KeitaroError("Не удалось подключиться к серверу Keitaro API", status_code=502) from exc
 
-            if is_idempotent_get and response.status_code in _RETRYABLE_STATUS_CODES and attempt < attempts - 1:
-                await asyncio.sleep(_retry_delay_seconds(response, attempt))
+            if is_idempotent_get and response.status_code in _RETRYABLE_STATUS_CODES and attempt + 1 < attempts:
+                delay = self._compute_retry_delay(attempt, response)
+                logger.warning(
+                    "Keitaro API вернул HTTP %d на GET %s (попытка %d/%d), повтор через %.2f с",
+                    response.status_code,
+                    path,
+                    attempt + 1,
+                    attempts,
+                    delay,
+                )
+                await asyncio.sleep(delay)
                 continue
             break
 

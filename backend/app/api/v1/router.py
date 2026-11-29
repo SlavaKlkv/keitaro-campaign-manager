@@ -12,6 +12,8 @@ from app.api.v1.templates import router as templates_router
 
 router = APIRouter(prefix="/api/v1")
 
+# Порядок важен: bulk_router должен регистрироваться раньше campaigns_router,
+# чтобы /campaigns/bulk*, /campaigns/diff* и /campaigns/export не перехватывались /campaigns/{id}.
 router.include_router(meta_router)
 router.include_router(offers_router)
 router.include_router(bulk_router)

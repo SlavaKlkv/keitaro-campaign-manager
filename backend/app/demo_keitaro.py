@@ -349,16 +349,22 @@ class DemoKeitaroClient:
         return deepcopy(self._traffic_sources)
 
 
-_demo_client = DemoKeitaroClient()
+_demo_clients: dict[str, DemoKeitaroClient] = {"default": DemoKeitaroClient()}
 
 
-def get_demo_keitaro_client() -> DemoKeitaroClient:
-    """Возвращает синглтон DemoKeitaroClient, сохраняющий состояние между запросами."""
-    return _demo_client
+def get_demo_keitaro_client(profile_id: str = "default") -> DemoKeitaroClient:
+    """Возвращает изолированный по profile_id экземпляр DemoKeitaroClient."""
+    key = profile_id.strip() or "default"
+    client = _demo_clients.get(key)
+    if client is None:
+        client = DemoKeitaroClient()
+        _demo_clients[key] = client
+    return client
 
 
 def reset_demo_keitaro_client() -> DemoKeitaroClient:
-    """Сбрасывает состояние DemoKeitaroClient к начальным фикстурам (для тестов)."""
-    global _demo_client
-    _demo_client = DemoKeitaroClient()
-    return _demo_client
+    """Сбрасывает состояние всех DemoKeitaroClient к начальным фикстурам (для тестов)."""
+    _demo_clients.clear()
+    default_client = DemoKeitaroClient()
+    _demo_clients["default"] = default_client
+    return default_client

@@ -1,6 +1,7 @@
 """Pydantic-схемы запросов и ответов API."""
 
 from datetime import datetime
+import json
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -272,6 +273,15 @@ class CampaignTemplateCreateRequest(BaseModel):
             raise ValueError("Название шаблона не должно быть пустым")
         return cleaned
 
+    @field_validator("payload")
+    @classmethod
+    def validate_payload_size(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """Ограничивает размер payload шаблона до 64 КБ для защиты БД."""
+        encoded = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        if len(encoded) > 65536:
+            raise ValueError("Размер payload шаблона превышает 64 КБ")
+        return value
+
 
 class CampaignTemplateItem(BaseModel):
     """Сохранённый шаблон настроек кампании или пресет сплита."""
@@ -369,15 +379,8 @@ class CloneGeosRequest(BaseModel):
     @field_validator("country_codes")
     @classmethod
     def normalize_geos(cls, values: list[str]) -> list[str]:
-        cleaned: list[str] = []
-        seen: set[str] = set()
-        for val in values:
-            code = val.strip().upper()
-            if len(code) != 2 or not code.isalpha():
-                raise ValueError(f"Некорректный GEO-код '{val}': требуется 2 латинские буквы")
-            if code not in seen:
-                seen.add(code)
-                cleaned.append(code)
+        """Нормализует список GEO-кодов без дубликатов."""
+        cleaned = _normalize_country_list(values)
         if not cleaned:
             raise ValueError("Укажите хотя бы один GEO-код")
         return cleaned
@@ -851,33 +854,32 @@ class BulkStreamUpdateRequest(BaseModel):
     """Запрос массового обновления URL редиректа и/или GEO-фильтров потоков."""
 
     campaign_ids: list[int] = Field(min_length=1, max_length=100)
-    redirect_url: str | None = None
+    redirect_url: str | None = Field(default=None, max_length=500)
     add_countries: list[str] = Field(default_factory=list)
     remove_countries: list[str] = Field(default_factory=list)
 
     @field_validator("redirect_url")
     @classmethod
     def clean_redirect_url(cls, value: str | None) -> str | None:
+        """Проверяет схему http:// или https:// у нового URL редиректа."""
         if value is None:
             return None
         cleaned = value.strip()
-        return cleaned or None
+        if not cleaned:
+            return None
+        if not (cleaned.startswith("http://") or cleaned.startswith("https://")):
+            raise ValueError("URL редиректа должен начинаться с http:// или https://")
+        return cleaned
 
     @field_validator("add_countries", "remove_countries")
     @classmethod
     def normalize_countries(cls, value: list[str]) -> list[str]:
-        normalized: list[str] = []
-        for item in value:
-            code = item.strip().upper()
-            if code:
-                if len(code) != 2 or not code.isalpha():
-                    raise ValueError(f"Некорректный GEO-код '{item}': ожидаются 2 латинские буквы")
-                if code not in normalized:
-                    normalized.append(code)
-        return normalized
+        """Нормализует списки GEO-кодов для добавления или удаления."""
+        return _normalize_country_list([item for item in value if item.strip()])
 
     @model_validator(mode="after")
     def validate_has_changes(self) -> BulkStreamUpdateRequest:
+        """Проверяет, что задано хотя бы одно изменение для потоков."""
         if not self.redirect_url and not self.add_countries and not self.remove_countries:
             raise ValueError("Укажите новый URL редиректа и/или страны для добавления/удаления")
         return self
