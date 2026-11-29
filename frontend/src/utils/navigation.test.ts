@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACTOR_TABS,
   normalizeTab,
   readInitialCampaignId,
   readInitialTab,
   shouldConfirmLeaveEditor,
 } from "./navigation";
+
+describe("ACTOR_TABS", () => {
+  it("включает только вкладки с записью в журнал", () => {
+    expect([...ACTOR_TABS]).toEqual(["create", "editor", "operations"]);
+  });
+});
 
 describe("normalizeTab", () => {
   it("принимает актуальные вкладки и мапит legacy-ключи", () => {

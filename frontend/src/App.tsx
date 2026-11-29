@@ -32,6 +32,7 @@ import type {
 } from "./types";
 import {
   type ActiveTab,
+  ACTOR_TABS,
   readInitialCampaignId,
   readInitialTab,
   shouldConfirmLeaveEditor,
@@ -282,11 +283,13 @@ export function App() {
               ))}
             </select>
           )}
-          <ActorField
-            value={actor}
-            onChange={setActor}
-            profileKey={activeProfile}
-          />
+          {ACTOR_TABS.includes(tab) && (
+            <ActorField
+              value={actor}
+              onChange={setActor}
+              profileKey={activeProfile}
+            />
+          )}
           {isDemoMode && (
             <span
               className="status-badge status-warning"
