@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type {
   CampaignStreamsResponse,
@@ -174,15 +174,7 @@ export function useStreamDrafts({
     return () => onDirtyChange?.(false);
   }, [anyDirty, onDirtyChange]);
 
-  useEffect(() => {
-    if (!anyDirty) return;
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [anyDirty]);
+  // beforeunload только в App через onDirtyChange → editorDirty (без дубля слушателя)
 
   const updateStreamDraft = (
     streamId: number,
@@ -373,13 +365,29 @@ export function useStreamDrafts({
     }
   };
 
+  // Актуальные значения через ref: слушатель keydown один раз, без перерегистрации на каждый рендер
+  const hotkeysRef = useRef({
+    streamsData,
+    streamStates,
+    push: handlePushToKt,
+    cancel: handleCancelDraft,
+  });
+  hotkeysRef.current = {
+    streamsData,
+    streamStates,
+    push: handlePushToKt,
+    cancel: handleCancelDraft,
+  };
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      const { streamsData: data, streamStates: states, push, cancel } =
+        hotkeysRef.current;
       const isSave =
         (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s";
       if (isSave) {
-        const dirtyStream = streamsData?.streams.find((stream) => {
-          const st = streamStates[stream.id];
+        const dirtyStream = data?.streams.find((stream) => {
+          const st = states[stream.id];
           if (!st || stream.schema !== "landings") return false;
           const activeSum = st.draft
             .filter((o) => !o.removed)
@@ -393,15 +401,15 @@ export function useStreamDrafts({
         });
         if (dirtyStream) {
           event.preventDefault();
-          void handlePushToKt(dirtyStream.id);
+          void push(dirtyStream.id);
         }
         return;
       }
 
       if (event.key === "Escape") {
         const dirtyStreams =
-          streamsData?.streams.filter((stream) => {
-            const st = streamStates[stream.id];
+          data?.streams.filter((stream) => {
+            const st = states[stream.id];
             return (
               st && !st.pushing && isStreamDraftDirty(st.draft, st.baseline)
             );
@@ -409,7 +417,7 @@ export function useStreamDrafts({
         if (dirtyStreams.length > 0) {
           event.preventDefault();
           for (const stream of dirtyStreams) {
-            handleCancelDraft(stream.id);
+            cancel(stream.id);
           }
         }
       }
@@ -417,7 +425,7 @@ export function useStreamDrafts({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  });
+  }, []);
 
   const handleSaveSplitPreset = async (stream: StreamInfo) => {
     const st = streamStates[stream.id];
