@@ -1,9 +1,11 @@
+import { useRef, useState } from "react";
+
 export const DEFAULT_PER_PAGE_OPTIONS = [10, 20, 50, 100] as const;
 
 export function readSavedPerPage(
   storageKey: string,
   fallback = 20,
-  options: readonly number[] = DEFAULT_PER_PAGE_OPTIONS
+  options: readonly number[] = DEFAULT_PER_PAGE_OPTIONS,
 ): number {
   try {
     const raw = window.localStorage.getItem(storageKey);
@@ -16,7 +18,7 @@ export function readSavedPerPage(
 
 export function buildPaginationPages(
   current: number,
-  total: number
+  total: number,
 ): Array<number | "..."> {
   if (total <= 7) {
     return Array.from({ length: total }, (_, index) => index + 1);
@@ -68,7 +70,12 @@ export function Pagination({
   const pages = buildPaginationPages(safePage, totalPages);
 
   const goToPage = (nextPage: number) => {
-    if (disabled || nextPage < 1 || nextPage > totalPages || nextPage === safePage) {
+    if (
+      disabled ||
+      nextPage < 1 ||
+      nextPage > totalPages ||
+      nextPage === safePage
+    ) {
       return;
     }
     onPageChange(nextPage);
@@ -92,24 +99,26 @@ export function Pagination({
           {pages.map((item, index) => {
             if (item === "...") {
               return (
-                <span
+                <PageJump
                   key={`ellipsis-${index}`}
-                  className="pagination-ellipsis"
-                  aria-hidden="true"
-                >
-                  …
-                </span>
+                  page={safePage}
+                  totalPages={totalPages}
+                  disabled={disabled}
+                  onPageChange={goToPage}
+                />
               );
             }
             if (item === safePage) {
               return (
-                <span
+                <PageJump
                   key={item}
-                  className="pagination-page active"
-                  aria-current="page"
-                >
-                  {item}
-                </span>
+                  page={safePage}
+                  totalPages={totalPages}
+                  disabled={disabled}
+                  onPageChange={goToPage}
+                  current
+                  editable={!pages.includes("...")}
+                />
               );
             }
             return (
@@ -134,42 +143,6 @@ export function Pagination({
           Вперёд
         </button>
       </div>
-      <label className="pagination-jump">
-        Страница
-        <input
-          key={`${safePage}-${totalPages}-${perPage}`}
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={totalPages}
-          step={1}
-          defaultValue={safePage}
-          aria-label="Номер страницы"
-          title="Введите номер страницы и нажмите Enter"
-          disabled={disabled}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={(e) => {
-            const input = e.currentTarget;
-            const next = input.valueAsNumber;
-            if (!Number.isInteger(next) || next < 1 || next > totalPages) {
-              input.value = String(safePage);
-              return;
-            }
-            goToPage(next);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-            if (e.key === "Escape") {
-              e.currentTarget.value = String(safePage);
-              e.currentTarget.blur();
-            }
-          }}
-        />
-        <span>из {totalPages}</span>
-      </label>
       <label className="pagination-per-page">
         На странице
         <select
@@ -190,5 +163,103 @@ export function Pagination({
         </select>
       </label>
     </nav>
+  );
+}
+
+function PageJump({
+  page,
+  totalPages,
+  disabled,
+  onPageChange,
+  current = false,
+  editable = true,
+}: {
+  page: number;
+  totalPages: number;
+  disabled: boolean;
+  onPageChange: (page: number) => void;
+  current?: boolean;
+  editable?: boolean;
+}) {
+  const [editing, setEditing] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setEditing(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+
+  if (editing && !disabled) {
+    return (
+      <input
+        className="pagination-page pagination-page-input"
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        aria-label={`Номер страницы от 1 до ${totalPages}`}
+        title={`Введите номер от 1 до ${totalPages} и нажмите Enter`}
+        defaultValue={current ? page : ""}
+        placeholder="№"
+        autoFocus
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => event.currentTarget.setCustomValidity("")}
+        onBlur={() => setEditing(false)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            close();
+          }
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          const input = event.currentTarget;
+          const value = input.value.trim();
+          const next = Number(value);
+          if (
+            !/^\d+$/.test(value) ||
+            !Number.isSafeInteger(next) ||
+            next < 1 ||
+            next > totalPages
+          ) {
+            input.setCustomValidity(
+              `Введите целый номер страницы от 1 до ${totalPages}`,
+            );
+            input.reportValidity();
+            return;
+          }
+          onPageChange(next);
+          close();
+        }}
+      />
+    );
+  }
+
+  if (current && (!editable || totalPages === 1)) {
+    return (
+      <span className="pagination-page active" aria-current="page">
+        {page}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      ref={triggerRef}
+      type="button"
+      className={
+        current
+          ? "pagination-page active pagination-page-editable"
+          : "pagination-ellipsis pagination-jump-trigger"
+      }
+      aria-current={current ? "page" : undefined}
+      aria-label={
+        current
+          ? `Страница ${page}. Ввести номер страницы`
+          : "Ввести номер страницы"
+      }
+      title="Перейти к странице по номеру"
+      disabled={disabled}
+      onClick={() => setEditing(true)}
+    >
+      {current ? page : "…"}
+    </button>
   );
 }
