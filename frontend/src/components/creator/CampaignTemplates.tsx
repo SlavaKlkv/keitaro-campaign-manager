@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { CampaignTemplateItem } from "../../types";
+import { FlashAlert } from "../FlashAlert";
 interface Props {
   payload: Record<string, unknown>;
   onApply: (payload: Record<string, unknown>) => void;
@@ -144,9 +145,12 @@ export function CampaignTemplates({ payload, onApply, onError }: Props) {
       </div>
 
       {templateNotice && (
-        <div className="alert alert-success field-span-2" role="status">
-          {templateNotice}
-        </div>
+        <FlashAlert
+          className="field-span-2"
+          variant="success"
+          message={templateNotice}
+          onDismiss={() => setTemplateNotice(null)}
+        />
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import type {
   CampaignStreamsResponse,
@@ -130,6 +130,17 @@ export function CampaignEditor({
 
   const { streamStates, anyPushing, anyDirty, splitPresets, splitPresetBusy } =
     drafts;
+
+  const [healthNoticeHidden, setHealthNoticeHidden] = useState(false);
+  const healthNoticeKey = activeHealth
+    ? `${selectedCampaignId}:${activeHealth.status}:${activeHealth.issues
+        .map((i) => i.code)
+        .join(",")}`
+    : null;
+
+  useEffect(() => {
+    setHealthNoticeHidden(false);
+  }, [healthNoticeKey]);
 
   const removedOffersCount = Object.values(streamStates).reduce(
     (acc, st) => acc + st.draft.filter((o) => o.removed).length,
@@ -319,35 +330,37 @@ export function CampaignEditor({
           </div>
         </div>
 
-        {activeHealth && activeHealth.issues.length > 0 && (
-          <div
-            className={`alert ${
-              activeHealth.status === "error" ? "alert-danger" : "alert-warning"
-            }`}
-            style={{ marginTop: "0.875rem" }}
-            role="status"
-          >
-            <div>
-              <strong>Pre-flight / Health Audit:</strong>
-              <ul className="diff-list">
-                {activeHealth.issues.map((issue, idx) => (
-                  <li key={`${issue.code}-${idx}`} className="diff-item">
-                    <span>{issue.message}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
+        {activeHealth &&
+          activeHealth.issues.length > 0 &&
+          !healthNoticeHidden && (
+            <FlashAlert
+              variant={activeHealth.status === "error" ? "danger" : "warning"}
+              autoHideMs={0}
+              dismissKey={healthNoticeKey ?? undefined}
+              message={
+                <>
+                  <strong>Pre-flight / Health Audit:</strong>
+                  <ul className="diff-list">
+                    {activeHealth.issues.map((issue, idx) => (
+                      <li key={`${issue.code}-${idx}`} className="diff-item">
+                        <span>{issue.message}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              }
+              onDismiss={() => setHealthNoticeHidden(true)}
+              style={{ marginTop: "0.875rem" }}
+            />
+          )}
 
         {streamsError && (
-          <div
-            className="alert alert-danger"
+          <FlashAlert
+            variant="danger"
+            message={streamsError}
+            onDismiss={() => workspace.setStreamsError(null)}
             style={{ marginTop: "0.875rem" }}
-            role="alert"
-          >
-            {streamsError}
-          </div>
+          />
         )}
 
         {campaignActionError && (
@@ -456,6 +469,7 @@ export function CampaignEditor({
           onAddOffer={drafts.handleAddOffer}
           onApplySplitPreset={drafts.handleApplySplitPreset}
           onSaveSplitPreset={(s) => void drafts.handleSaveSplitPreset(s)}
+          onDismissFlash={drafts.dismissStreamFlash}
         />
       ))}
     </div>

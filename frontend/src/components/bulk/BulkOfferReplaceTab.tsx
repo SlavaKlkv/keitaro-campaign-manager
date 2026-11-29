@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import { FlashAlert } from "../FlashAlert";
 import type {
   BulkOfferReplaceApplyResponse,
   BulkOfferReplacePreviewResponse,
@@ -26,6 +27,7 @@ export function BulkOfferReplaceTab({
   const [replaceError, setReplaceError] = useState<string | null>(null);
   const [rawPreview, setReplacePreview] =
     useState<BulkOfferReplacePreviewResponse | null>(null);
+  const [skippedNoticeHidden, setSkippedNoticeHidden] = useState(false);
   const [replaceApplyResult, setReplaceApplyResult] =
     useState<BulkOfferReplaceApplyResponse | null>(null);
 
@@ -55,6 +57,7 @@ export function BulkOfferReplaceTab({
         target_offer_id:
           replaceMode === "replace" ? Number(targetOfferId) : null,
       });
+      setSkippedNoticeHidden(false);
       setReplacePreview(res);
       setPreviewKey(requestKey);
     } catch (err) {
@@ -173,13 +176,12 @@ export function BulkOfferReplaceTab({
       </div>
 
       {replaceError && (
-        <div
-          className="alert alert-danger"
+        <FlashAlert
+          variant="danger"
+          message={replaceError}
+          onDismiss={() => setReplaceError(null)}
           style={{ marginTop: "0.875rem" }}
-          role="alert"
-        >
-          {replaceError}
-        </div>
+        />
       )}
 
       {replacePreview && (
@@ -225,36 +227,39 @@ export function BulkOfferReplaceTab({
             </div>
           )}
 
-          {replacePreview.skipped_streams.length > 0 && (
-            <div className="alert alert-warning">
-              <div>
-                <strong>
-                  Пропущено потоков ({replacePreview.skipped_streams.length}):
-                </strong>
-                <ul className="diff-list">
-                  {replacePreview.skipped_streams.map((sk) => (
-                    <li key={sk.stream_id} className="diff-item">
-                      Кампания #{sk.campaign_id}, поток #{sk.stream_id}:{" "}
-                      {sk.reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+          {replacePreview.skipped_streams.length > 0 && !skippedNoticeHidden && (
+            <FlashAlert
+              variant="warning"
+              autoHideMs={0}
+              dismissKey={`skipped-${replacePreview.skipped_streams.length}`}
+              message={
+                <>
+                  <strong>
+                    Пропущено потоков ({replacePreview.skipped_streams.length}):
+                  </strong>
+                  <ul className="diff-list">
+                    {replacePreview.skipped_streams.map((sk) => (
+                      <li key={sk.stream_id} className="diff-item">
+                        Кампания #{sk.campaign_id}, поток #{sk.stream_id}:{" "}
+                        {sk.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              }
+              onDismiss={() => setSkippedNoticeHidden(true)}
+            />
           )}
         </div>
       )}
 
       {replaceApplyResult && (
-        <div
-          className="alert alert-success"
+        <FlashAlert
+          variant="success"
+          message={`Применено потоков: ${replaceApplyResult.succeeded} из ${replaceApplyResult.total_streams} (ошибок: ${replaceApplyResult.failed})`}
+          onDismiss={() => setReplaceApplyResult(null)}
           style={{ marginTop: "1rem" }}
-          role="status"
-        >
-          Применено потоков: {replaceApplyResult.succeeded} из{" "}
-          {replaceApplyResult.total_streams} (ошибок:{" "}
-          {replaceApplyResult.failed})
-        </div>
+        />
       )}
     </section>
   );

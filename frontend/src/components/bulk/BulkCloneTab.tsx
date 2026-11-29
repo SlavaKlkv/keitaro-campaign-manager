@@ -2,6 +2,7 @@ import { useCampaignVersions } from "./useCampaignVersions";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import type { CampaignSummary, CloneGeosResponse } from "../../types";
+import { FlashAlert } from "../FlashAlert";
 
 interface BulkCloneTabProps {
   campaigns: CampaignSummary[];
@@ -19,6 +20,7 @@ export function BulkCloneTab({
   const [cloneGeosRaw, setCloneGeosRaw] = useState("DE, FR, ES");
   const [cloneSubmitting, setCloneSubmitting] = useState(false);
   const [cloneError, setCloneError] = useState<string | null>(null);
+  const [baselineErrorHidden, setBaselineErrorHidden] = useState(false);
   const [cloneResult, setCloneResult] = useState<CloneGeosResponse | null>(
     null,
   );
@@ -69,6 +71,10 @@ export function BulkCloneTab({
       setCloneSubmitting(false);
     }
   };
+
+  useEffect(() => {
+    setBaselineErrorHidden(false);
+  }, [baseline.error]);
 
   return (
     <section className="card">
@@ -123,15 +129,20 @@ export function BulkCloneTab({
             Обновить версии кампаний
           </button>
         )}
-        {baseline.error && (
-          <div className="alert alert-danger" role="alert">
-            {baseline.error}
-          </div>
+        {baseline.error && !baselineErrorHidden && (
+          <FlashAlert
+            variant="danger"
+            message={baseline.error}
+            onDismiss={() => setBaselineErrorHidden(true)}
+          />
         )}
         {cloneError && (
-          <div className="alert alert-danger field-span-2" role="alert">
-            {cloneError}
-          </div>
+          <FlashAlert
+            className="field-span-2"
+            variant="danger"
+            message={cloneError}
+            onDismiss={() => setCloneError(null)}
+          />
         )}
 
         <div className="form-actions field-span-2">

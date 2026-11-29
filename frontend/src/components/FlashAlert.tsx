@@ -1,14 +1,22 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 
 export type FlashAlertVariant = "success" | "danger" | "warning";
 
 interface FlashAlertProps {
-  message: string;
+  message: ReactNode;
   variant: FlashAlertVariant;
   onDismiss: () => void;
   /** Автоскрытие; `0` или `undefined` — только вручную. */
   autoHideMs?: number;
+  /** Ключ сброса таймера, если `message` не строка. */
+  dismissKey?: string;
   style?: CSSProperties;
+  className?: string;
   role?: "alert" | "status";
 }
 
@@ -24,20 +32,30 @@ export function FlashAlert({
   variant,
   onDismiss,
   autoHideMs = DEFAULT_AUTO_HIDE_MS[variant],
+  dismissKey,
   style,
+  className,
   role = variant === "danger" ? "alert" : "status",
 }: FlashAlertProps) {
   const dismissRef = useRef(onDismiss);
   dismissRef.current = onDismiss;
+  const timerKey =
+    dismissKey ?? (typeof message === "string" ? message : undefined);
 
   useEffect(() => {
     if (!autoHideMs || autoHideMs <= 0) return;
     const timer = window.setTimeout(() => dismissRef.current(), autoHideMs);
     return () => window.clearTimeout(timer);
-  }, [message, autoHideMs]);
+  }, [timerKey, autoHideMs]);
 
   return (
-    <div className={`alert alert-${variant}`} style={style} role={role}>
+    <div
+      className={["alert", `alert-${variant}`, className]
+        .filter(Boolean)
+        .join(" ")}
+      style={style}
+      role={role}
+    >
       <span className="alert-message">{message}</span>
       <button
         type="button"

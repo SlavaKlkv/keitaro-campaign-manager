@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { api } from "../../api/client";
+import { FlashAlert } from "../FlashAlert";
 import type {
   BulkCampaignCreateItem,
   BulkCampaignCreateResponse,
@@ -79,6 +80,7 @@ export function BulkCreateTab({
   const [trafficSourceId, setTrafficSourceId] = useState<string>("");
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkResultNoticeHidden, setBulkResultNoticeHidden] = useState(false);
   const [bulkResult, setBulkResult] =
     useState<BulkCampaignCreateResponse | null>(null);
 
@@ -136,6 +138,7 @@ export function BulkCreateTab({
         traffic_source_id: Number(trafficSourceId),
         items: parsed.items,
       });
+      setBulkResultNoticeHidden(false);
       setBulkResult(res);
       void onReloadCampaigns();
     } catch (err) {
@@ -243,9 +246,12 @@ export function BulkCreateTab({
         </div>
 
         {bulkError && (
-          <div className="alert alert-danger field-span-2" role="alert">
-            {bulkError}
-          </div>
+          <FlashAlert
+            className="field-span-2"
+            variant="danger"
+            message={bulkError}
+            onDismiss={() => setBulkError(null)}
+          />
         )}
 
         <div className="form-actions field-span-2">
@@ -261,10 +267,13 @@ export function BulkCreateTab({
 
       {bulkResult && (
         <div className="stack" style={{ marginTop: "1rem" }}>
-          <div className="alert alert-success">
-            Обработано: {bulkResult.total} · Успешно: {bulkResult.succeeded} ·
-            Ошибок: {bulkResult.failed}
-          </div>
+          {!bulkResultNoticeHidden && (
+            <FlashAlert
+              variant="success"
+              message={`Обработано: ${bulkResult.total} · Успешно: ${bulkResult.succeeded} · Ошибок: ${bulkResult.failed}`}
+              onDismiss={() => setBulkResultNoticeHidden(true)}
+            />
+          )}
           <div className="table-wrap">
             <table className="data-table">
               <thead>

@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import type { useOfferDetails } from "./useOfferDetails";
 import { formatPayout } from "./formatting";
+import { FlashAlert } from "../FlashAlert";
 
 export function OfferDetailPanel({
   selectedOfferId,
@@ -15,6 +17,12 @@ export function OfferDetailPanel({
   | "detailError"
   | "closeDetail"
 >) {
+  const [errorHidden, setErrorHidden] = useState(false);
+
+  useEffect(() => {
+    setErrorHidden(false);
+  }, [detailError, selectedOfferId]);
+
   return (
     <>
       {selectedOfferId !== null && (
@@ -32,10 +40,12 @@ export function OfferDetailPanel({
           {detailLoading && (
             <p className="muted-copy">Загрузка деталей оффера…</p>
           )}
-          {detailError && (
-            <div className="alert alert-danger" role="alert">
-              {detailError}
-            </div>
+          {detailError && !errorHidden && (
+            <FlashAlert
+              variant="danger"
+              message={detailError}
+              onDismiss={() => setErrorHidden(true)}
+            />
           )}
           {offerDetail && (
             <dl className="result-meta">

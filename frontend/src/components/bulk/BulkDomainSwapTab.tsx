@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import { FlashAlert } from "../FlashAlert";
 import type {
   BulkDomainSwapApplyResponse,
   BulkDomainSwapPreviewResponse,
@@ -154,13 +155,12 @@ export function BulkDomainSwapTab({
       </div>
 
       {domainError && (
-        <div
-          className="alert alert-danger"
+        <FlashAlert
+          variant="danger"
+          message={domainError}
+          onDismiss={() => setDomainError(null)}
           style={{ marginTop: "0.875rem" }}
-          role="alert"
-        >
-          {domainError}
-        </div>
+        />
       )}
 
       {domainPreview && (
@@ -199,14 +199,12 @@ export function BulkDomainSwapTab({
       )}
 
       {domainResult && (
-        <div
-          className="alert alert-success"
+        <FlashAlert
+          variant="success"
+          message={`Домен заменён у ${domainResult.succeeded} из ${domainResult.total} кампаний (ошибок: ${domainResult.failed}).`}
+          onDismiss={() => setDomainResult(null)}
           style={{ marginTop: "1rem" }}
-          role="status"
-        >
-          Домен заменён у {domainResult.succeeded} из {domainResult.total}{" "}
-          кампаний (ошибок: {domainResult.failed}).
-        </div>
+        />
       )}
     </section>
   );

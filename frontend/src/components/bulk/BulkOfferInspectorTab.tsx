@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { MetaResponse, OfferUsageResponse } from "../../types";
+import { FlashAlert } from "../FlashAlert";
 
 interface BulkOfferInspectorTabProps {
   meta: MetaResponse | null;
@@ -17,6 +18,7 @@ export function BulkOfferInspectorTab({
   const [inspectOfferId, setInspectOfferId] = useState<string>("");
   const [inspectBusy, setInspectBusy] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
+  const [inspectNoticeHidden, setInspectNoticeHidden] = useState(false);
   const [inspectResult, setInspectResult] = useState<OfferUsageResponse | null>(
     null
   );
@@ -35,6 +37,7 @@ export function BulkOfferInspectorTab({
     setInspectResult(null);
     try {
       const res = await api.getOfferUsage(Number(inspectOfferId));
+      setInspectNoticeHidden(false);
       setInspectResult(res);
     } catch (err) {
       setInspectError(
@@ -97,22 +100,23 @@ export function BulkOfferInspectorTab({
       </div>
 
       {inspectError && (
-        <div
-          className="alert alert-danger"
+        <FlashAlert
+          variant="danger"
+          message={inspectError}
+          onDismiss={() => setInspectError(null)}
           style={{ marginTop: "0.875rem" }}
-          role="alert"
-        >
-          {inspectError}
-        </div>
+        />
       )}
 
       {inspectResult && (
         <div className="stack" style={{ marginTop: "1rem" }}>
-          <div className="alert alert-success">
-            Оффер #{inspectResult.offer.id} «{inspectResult.offer.name}»: найден
-            в {inspectResult.total_campaigns} кампаниях,{" "}
-            {inspectResult.total_streams} потоках.
-          </div>
+          {!inspectNoticeHidden && (
+            <FlashAlert
+              variant="success"
+              message={`Оффер #${inspectResult.offer.id} «${inspectResult.offer.name}»: найден в ${inspectResult.total_campaigns} кампаниях, ${inspectResult.total_streams} потоках.`}
+              onDismiss={() => setInspectNoticeHidden(true)}
+            />
+          )}
           {inspectResult.usages.length > 0 && (
             <div className="table-wrap">
               <table className="data-table">

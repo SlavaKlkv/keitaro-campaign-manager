@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../../api/client";
+import { FlashAlert } from "../FlashAlert";
 import type {
   BulkStreamUpdateApplyResponse,
   BulkStreamUpdatePreviewResponse,
@@ -195,13 +196,12 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
       </div>
 
       {streamUpdError && (
-        <div
-          className="alert alert-danger"
+        <FlashAlert
+          variant="danger"
+          message={streamUpdError}
+          onDismiss={() => setStreamUpdError(null)}
           style={{ marginTop: "0.875rem" }}
-          role="alert"
-        >
-          {streamUpdError}
-        </div>
+        />
       )}
 
       {streamUpdPreview && (
@@ -248,14 +248,12 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
       )}
 
       {streamUpdResult && (
-        <div
-          className="alert alert-success"
+        <FlashAlert
+          variant="success"
+          message={`Обновлено потоков: ${streamUpdResult.succeeded} из ${streamUpdResult.total} (ошибок: ${streamUpdResult.failed}).`}
+          onDismiss={() => setStreamUpdResult(null)}
           style={{ marginTop: "1rem" }}
-          role="status"
-        >
-          Обновлено потоков: {streamUpdResult.succeeded} из{" "}
-          {streamUpdResult.total} (ошибок: {streamUpdResult.failed}).
-        </div>
+        />
       )}
     </section>
   );
