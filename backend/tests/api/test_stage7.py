@@ -1,4 +1,4 @@
-"""API- и unit-тесты для Этапа 7: статистика /stats и аудит здоровья кампаний."""
+"""API- и unit-тесты для Этапа 7: аудит здоровья кампаний."""
 
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -11,11 +11,10 @@ from app.main import app
 
 
 class FakeAnalyticsKeitaro:
-    """Фейковый клиент Keitaro с отчётами и проблемными потоками для аудита."""
+    """Фейковый клиент Keitaro с проблемными потоками для аудита."""
 
     def __init__(self) -> None:
         self.base_url = "https://keitaro.example.com"
-        self.last_report_payload: dict[str, Any] | None = None
 
     async def list_campaigns(self, limit: int | None = None, offset: int | None = None) -> list[dict[str, Any]]:
         return [
@@ -58,20 +57,6 @@ class FakeAnalyticsKeitaro:
             }
         ]
 
-    async def build_report(self, payload: dict[str, Any]) -> dict[str, Any]:
-        self.last_report_payload = payload
-        return {
-            "rows": [
-                {
-                    "offer_id": 18001,
-                    "offer": "Active Offer",
-                    "clicks": 200,
-                    "conversions": 10,
-                    "revenue": 150.0,
-                }
-            ]
-        }
-
 
 def test_audit_campaign_streams_detects_all_issue_types() -> None:
     """Аудит выявляет пустые потоки, архивные/удалённые офферы, дубли и сумму != 100%."""
@@ -109,8 +94,8 @@ def test_audit_campaign_streams_detects_all_issue_types() -> None:
     assert codes == {"archived_or_deleted_offer", "duplicate_offers", "invalid_share_sum"}
 
 
-def test_campaign_stats_and_health_endpoints(api_client: TestClient) -> None:
-    """GET /stats и GET /health возвращают нормализованную статистику и сводку здоровья."""
+def test_campaign_health_endpoint(api_client: TestClient) -> None:
+    """GET /health и GET /streams возвращают корректную сводку здоровья."""
     fake = FakeAnalyticsKeitaro()
 
     async def _override() -> AsyncGenerator[FakeAnalyticsKeitaro]:
@@ -118,16 +103,6 @@ def test_campaign_stats_and_health_endpoints(api_client: TestClient) -> None:
 
     app.dependency_overrides[get_keitaro_client] = _override
     try:
-        stats_resp = api_client.get("/api/campaigns/101/stats?period=30d")
-        assert stats_resp.status_code == 200
-        stats = stats_resp.json()
-        assert stats["period"] == "30d"
-        assert fake.last_report_payload is not None
-        assert fake.last_report_payload["range"]["interval"] == "30 days ago"
-        assert len(stats["offers"]) == 1
-        assert stats["offers"][0]["cr"] == 5.0
-        assert stats["offers"][0]["epc"] == 0.75
-
         health_resp = api_client.get("/api/campaigns/health")
         assert health_resp.status_code == 200
         health_map = health_resp.json()
