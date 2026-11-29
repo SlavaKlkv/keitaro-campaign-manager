@@ -83,6 +83,16 @@
   background: var(--input-bg);
   text-align: right;
   font-variant-numeric: tabular-nums;
+  /* Нативные стрелки в узком поле прилипают к цифре; ↑/↓ на клавиатуре остаются. */
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.share-input::-webkit-outer-spin-button,
+.share-input::-webkit-inner-spin-button {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .share-input:disabled {
