@@ -61,7 +61,9 @@
     height: 2.5rem;
   }
 
-  .topbar-field-input {
+  .topbar-field-input,
+  .topbar-field-select,
+  .topbar-field-value {
     font-size: 1rem;
   }
 

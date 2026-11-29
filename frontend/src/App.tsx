@@ -15,6 +15,7 @@ import {
   setStoredProfile,
   setUnauthorizedHandler,
 } from "./api/client";
+import { ActorField } from "./components/ActorField";
 import { BulkOperations } from "./components/BulkOperations";
 import { CampaignCreateHub } from "./components/CampaignCreateHub";
 import { CampaignEditor } from "./components/CampaignEditor";
@@ -177,6 +178,11 @@ export function App() {
     const ok = await loadMeta(false);
     if (ok) {
       setAuthRequired(false);
+      const login = authUser.trim();
+      if (login) {
+        setActor(login);
+        setStoredActor(login);
+      }
       void api
         .listProfiles()
         .then(setProfiles)
@@ -276,26 +282,11 @@ export function App() {
               ))}
             </select>
           )}
-          <div
-            className="topbar-field"
-            title="Имя оператора для журнала операций (заголовок X-Actor)"
-          >
-            <span className="topbar-field-label" id="topbar-actor-label">
-              Оператор
-            </span>
-            <input
-              type="text"
-              className="topbar-field-input"
-              aria-labelledby="topbar-actor-label"
-              placeholder="имя"
-              autoComplete="nickname"
-              value={actor}
-              onChange={(e) => {
-                setActor(e.target.value);
-                setStoredActor(e.target.value);
-              }}
-            />
-          </div>
+          <ActorField
+            value={actor}
+            onChange={setActor}
+            profileKey={activeProfile}
+          />
           {isDemoMode && (
             <span
               className="status-badge status-warning"

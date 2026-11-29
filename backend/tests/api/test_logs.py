@@ -37,3 +37,8 @@ def test_logs_filters_pagination_export_and_actor(demo_api_client: TestClient) -
     exported_items = json.loads(json_export.text)
     assert len(exported_items) == 1
     assert exported_items[0]["actor"] == "bob"
+
+    actors = demo_api_client.get("/api/v1/logs/actors")
+    assert actors.status_code == 200
+    names = actors.json()
+    assert names == ["bob", "alice"]

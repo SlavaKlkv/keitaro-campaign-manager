@@ -63,6 +63,31 @@ def _to_item(row: OperationLog) -> OperationLogItem:
     )
 
 
+@router.get("/actors", response_model=list[str])
+async def list_operation_log_actors(
+    db: AsyncSession = Depends(get_db),
+) -> list[str]:
+    """Возвращает уникальные имена операторов из журнала текущего профиля (для выбора в UI)."""
+    stmt = (
+        select(OperationLog.actor, func.max(OperationLog.id).label("last_id"))
+        .where(
+            OperationLog.profile_id == get_active_profile_id(),
+            OperationLog.actor.is_not(None),
+            OperationLog.actor != "",
+        )
+        .group_by(OperationLog.actor)
+        .order_by(desc("last_id"))
+    )
+    rows = (await db.execute(stmt)).all()
+    actors: list[str] = []
+    for actor, _last_id in rows:
+        name = (actor or "").strip()
+        if not name or name.lower() == "anonymous":
+            continue
+        actors.append(name)
+    return actors
+
+
 @router.get("", response_model=list[OperationLogItem])
 async def list_operation_logs(
     response: Response,
