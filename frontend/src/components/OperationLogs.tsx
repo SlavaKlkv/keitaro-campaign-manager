@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type LogsQueryFilters } from "../api/client";
 import type {
   OfferDiffEntry,
@@ -6,12 +6,11 @@ import type {
   PendingRollback,
   SnapshotOfferEntry,
 } from "../types";
+import { Pagination, readSavedPerPage } from "./Pagination";
 
 interface OperationLogsProps {
   onRollbackToSnapshot?: (rollback: PendingRollback) => void;
 }
-
-const PAGE_SIZE = 25;
 
 function asOfferDiffList(
   details: Record<string, unknown> | null | undefined
@@ -50,14 +49,18 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [statusFilter, setStatusFilter] = useState("");
   const [actorFilter, setActorFilter] = useState("");
   const [resourceIdInput, setResourceIdInput] = useState("");
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(() =>
+    readSavedPerPage("logsPerPage", 20)
+  );
+  const cardRef = useRef<HTMLElement | null>(null);
 
   const buildFilters = useCallback(
-    (currentOffset: number): LogsQueryFilters => {
+    (currentPage: number): LogsQueryFilters => {
       const parsedId = Number(resourceIdInput.trim());
       return {
-        limit: PAGE_SIZE,
-        offset: currentOffset,
+        limit: perPage,
+        offset: (currentPage - 1) * perPage,
         search: search.trim() || undefined,
         operation: operation.trim() || undefined,
         status: statusFilter || undefined,
@@ -68,15 +71,15 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             : undefined,
       };
     },
-    [search, operation, statusFilter, actorFilter, resourceIdInput]
+    [perPage, search, operation, statusFilter, actorFilter, resourceIdInput]
   );
 
   const loadLogs = useCallback(
-    async (targetOffset = offset) => {
+    async (targetPage = page) => {
       setLoading(true);
       setError(null);
       try {
-        const res = await api.listLogs(buildFilters(targetOffset));
+        const res = await api.listLogs(buildFilters(targetPage));
         setLogs(res.items);
         setTotal(res.total);
       } catch (err) {
@@ -87,16 +90,16 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         setLoading(false);
       }
     },
-    [buildFilters, offset]
+    [buildFilters, page]
   );
 
   useEffect(() => {
-    void loadLogs(offset);
-  }, [loadLogs, offset]);
+    void loadLogs(page);
+  }, [loadLogs, page]);
 
   const handleApplyFilters = () => {
-    setOffset(0);
-    void loadLogs(0);
+    setPage(1);
+    void loadLogs(1);
   };
 
   const handleResetFilters = () => {
@@ -105,14 +108,14 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     setStatusFilter("");
     setActorFilter("");
     setResourceIdInput("");
-    setOffset(0);
+    setPage(1);
   };
 
   const handleExport = async (format: "csv" | "json") => {
     setExporting(true);
     setError(null);
     try {
-      await api.exportLogs(format, buildFilters(0));
+      await api.exportLogs(format, buildFilters(1));
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Не удалось экспортировать журнал"
@@ -122,11 +125,23 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     }
   };
 
-  const pageNumber = Math.floor(offset / PAGE_SIZE) + 1;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
+  const handlePerPageChange = (nextPerPage: number) => {
+    setPerPage(nextPerPage);
+    try {
+      window.localStorage.setItem("logsPerPage", String(nextPerPage));
+    } catch {
+      // Игнорируем ограничения localStorage в приватном режиме
+    }
+    setPage(1);
+  };
 
   return (
-    <section className="card">
+    <section ref={cardRef} className="card">
       <div className="section-head">
         <div>
           <p className="eyebrow">PostgreSQL · operation_logs</p>
@@ -156,7 +171,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => void loadLogs(offset)}
+            onClick={() => void loadLogs(page)}
             disabled={loading}
           >
             {loading ? "Загрузка…" : "Обновить"}
@@ -169,7 +184,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         style={{
           marginBottom: "1rem",
           paddingBottom: "1rem",
-          borderBottom: "1px solid var(--border-subtle)",
+          borderBottom: "1px solid var(--line-soft)",
         }}
       >
         <div className="field">
@@ -202,7 +217,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
-              setOffset(0);
+              setPage(1);
             }}
           >
             <option value="">Все статусы</option>
@@ -424,37 +439,16 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             </table>
           </div>
 
-          <div
-            className="btn-row"
-            style={{
-              marginTop: "1rem",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <span className="muted-cell">
-              Всего записей: <strong>{total}</strong> · Страница {pageNumber} из{" "}
-              {totalPages}
-            </span>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={offset === 0 || loading}
-                onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
-              >
-                ← Назад
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={offset + PAGE_SIZE >= total || loading}
-                onClick={() => setOffset((prev) => prev + PAGE_SIZE)}
-              >
-                Вперёд →
-              </button>
-            </div>
-          </div>
+          <Pagination
+            totalItems={total}
+            page={page}
+            perPage={perPage}
+            disabled={loading}
+            onPageChange={handlePageChange}
+            onPerPageChange={handlePerPageChange}
+            ariaLabel="Навигация по страницам журнала"
+            perPageAriaLabel="Записей журнала на странице"
+          />
         </>
       )}
     </section>

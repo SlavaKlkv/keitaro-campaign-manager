@@ -182,7 +182,7 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
       </section>
 
       <div
-        className="nav-tabs"
+        className="nav-tabs nav-tabs-scroll"
         role="tablist"
         aria-label="Инструменты массовых операций"
       >

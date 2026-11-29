@@ -193,10 +193,10 @@ export function App() {
       ? `API: ${health.status} · БД: ${health.database}`
       : "Проверка API…";
   const shortStatusLabel = healthError
-    ? "Offline"
+    ? "API · нет"
     : health
-      ? "Online"
-      : "…";
+      ? "API"
+      : "API…";
 
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -229,7 +229,7 @@ export function App() {
           </span>
         </a>
 
-        <nav className="nav-tabs" aria-label="Разделы приложения">
+        <nav className="nav-tabs nav-tabs-scroll" aria-label="Разделы приложения">
           <button
             type="button"
             className={`nav-tab ${tab === "creator" ? "active" : ""}`}
@@ -294,18 +294,26 @@ export function App() {
               ))}
             </select>
           )}
-          <input
-            type="text"
-            className="topbar-input"
-            aria-label="Оператор (X-Actor)"
-            title="Имя оператора для журнала операций"
-            placeholder="Оператор…"
-            value={actor}
-            onChange={(e) => {
-              setActor(e.target.value);
-              setStoredActor(e.target.value);
-            }}
-          />
+          <div
+            className="topbar-field"
+            title="Имя оператора для журнала операций (заголовок X-Actor)"
+          >
+            <span className="topbar-field-label" id="topbar-actor-label">
+              Оператор
+            </span>
+            <input
+              type="text"
+              className="topbar-field-input"
+              aria-labelledby="topbar-actor-label"
+              placeholder="имя"
+              autoComplete="nickname"
+              value={actor}
+              onChange={(e) => {
+                setActor(e.target.value);
+                setStoredActor(e.target.value);
+              }}
+            />
+          </div>
           {isDemoMode && (
             <span
               className="status-badge status-warning"
@@ -314,7 +322,13 @@ export function App() {
               DEMO
             </span>
           )}
-          <div className="health-badge" aria-live="polite" title={statusLabel}>
+          <div
+            className="health-badge"
+            role="status"
+            aria-live="polite"
+            aria-label={statusLabel}
+            title={statusLabel}
+          >
             <span className={`health-dot ${dotClass}`} aria-hidden="true" />
             <span>{shortStatusLabel}</span>
           </div>

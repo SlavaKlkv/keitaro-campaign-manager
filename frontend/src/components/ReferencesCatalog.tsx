@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
 import type {
   MetaResponse,
   OfferDetailResponse,
   OfferUsageResponse,
 } from "../types";
+import { Pagination, readSavedPerPage } from "./Pagination";
 
 type RefSection = "offers" | "groups" | "domains" | "traffic_sources";
 
@@ -26,6 +27,11 @@ export function ReferencesCatalog({
 }: ReferencesCatalogProps) {
   const [section, setSection] = useState<RefSection>("offers");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(() =>
+    readSavedPerPage("referencesPerPage", 20)
+  );
+  const cardRef = useRef<HTMLElement | null>(null);
 
   const [selectedOfferId, setSelectedOfferId] = useState<number | null>(null);
   const [offerDetail, setOfferDetail] = useState<OfferDetailResponse | null>(
@@ -137,6 +143,62 @@ export function ReferencesCatalog({
   const switchSection = (next: RefSection) => {
     setSection(next);
     setQuery("");
+    setPage(1);
+  };
+
+  const activeTotal = useMemo(() => {
+    switch (section) {
+      case "offers":
+        return filteredOffers.length;
+      case "groups":
+        return filteredGroups.length;
+      case "domains":
+        return filteredDomains.length;
+      case "traffic_sources":
+        return filteredSources.length;
+    }
+  }, [
+    section,
+    filteredOffers.length,
+    filteredGroups.length,
+    filteredDomains.length,
+    filteredSources.length,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(activeTotal / perPage));
+  const safePage = Math.min(page, totalPages);
+  const startIndex = (safePage - 1) * perPage;
+
+  const pagedOffers = useMemo(
+    () => filteredOffers.slice(startIndex, startIndex + perPage),
+    [filteredOffers, startIndex, perPage]
+  );
+  const pagedGroups = useMemo(
+    () => filteredGroups.slice(startIndex, startIndex + perPage),
+    [filteredGroups, startIndex, perPage]
+  );
+  const pagedDomains = useMemo(
+    () => filteredDomains.slice(startIndex, startIndex + perPage),
+    [filteredDomains, startIndex, perPage]
+  );
+  const pagedSources = useMemo(
+    () => filteredSources.slice(startIndex, startIndex + perPage),
+    [filteredSources, startIndex, perPage]
+  );
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
+  const handlePerPageChange = (nextPerPage: number) => {
+    setPerPage(nextPerPage);
+    try {
+      window.localStorage.setItem("referencesPerPage", String(nextPerPage));
+    } catch {
+      // Игнорируем ограничения localStorage в приватном режиме
+    }
+    setPage(1);
   };
 
   const formatPayout = (offer: OfferDetailResponse) => {
@@ -162,7 +224,7 @@ export function ReferencesCatalog({
 
   return (
     <div className="stack">
-      <section className="card">
+      <section ref={cardRef} className="card">
         <div className="card-head">
           <div>
             <p className="eyebrow">Только чтение</p>
@@ -200,7 +262,7 @@ export function ReferencesCatalog({
 
         <div className="ref-toolbar">
           <div
-            className="nav-tabs ref-subtabs"
+            className="nav-tabs nav-tabs-scroll ref-subtabs"
             role="tablist"
             aria-label="Разделы справочников"
           >
@@ -248,7 +310,10 @@ export function ReferencesCatalog({
             placeholder="Поиск по ID, названию…"
             aria-label="Поиск по справочнику"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(1);
+            }}
           />
         </div>
 
@@ -434,14 +499,14 @@ export function ReferencesCatalog({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredOffers.length === 0 ? (
+                  {pagedOffers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="muted-cell">
                         Офферы не найдены
                       </td>
                     </tr>
                   ) : (
-                    filteredOffers.map((offer) => (
+                    pagedOffers.map((offer) => (
                       <tr key={offer.id}>
                         <td className="mono-id nowrap">#{offer.id}</td>
                         <td>{offer.name}</td>
@@ -509,14 +574,14 @@ export function ReferencesCatalog({
                 </tr>
               </thead>
               <tbody>
-                {filteredGroups.length === 0 ? (
+                {pagedGroups.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="muted-cell">
                       Группы не найдены
                     </td>
                   </tr>
                 ) : (
-                  filteredGroups.map((group) => (
+                  pagedGroups.map((group) => (
                     <tr key={group.id}>
                       <td className="mono-id nowrap">#{group.id}</td>
                       <td>{group.name}</td>
@@ -553,14 +618,14 @@ export function ReferencesCatalog({
                 </tr>
               </thead>
               <tbody>
-                {filteredDomains.length === 0 ? (
+                {pagedDomains.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="muted-cell">
                       Домены не найдены
                     </td>
                   </tr>
                 ) : (
-                  filteredDomains.map((domain) => (
+                  pagedDomains.map((domain) => (
                     <tr key={domain.id}>
                       <td className="mono-id nowrap">#{domain.id}</td>
                       <td>
@@ -610,14 +675,14 @@ export function ReferencesCatalog({
                 </tr>
               </thead>
               <tbody>
-                {filteredSources.length === 0 ? (
+                {pagedSources.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="muted-cell">
                       Источники трафика не найдены
                     </td>
                   </tr>
                 ) : (
-                  filteredSources.map((src) => (
+                  pagedSources.map((src) => (
                     <tr key={src.id}>
                       <td className="mono-id nowrap">#{src.id}</td>
                       <td>{src.name}</td>
@@ -644,6 +709,18 @@ export function ReferencesCatalog({
               </tbody>
             </table>
           </div>
+        )}
+
+        {meta && (
+          <Pagination
+            totalItems={activeTotal}
+            page={safePage}
+            perPage={perPage}
+            onPageChange={handlePageChange}
+            onPerPageChange={handlePerPageChange}
+            ariaLabel="Навигация по страницам справочника"
+            perPageAriaLabel="Элементов справочника на странице"
+          />
         )}
       </section>
     </div>

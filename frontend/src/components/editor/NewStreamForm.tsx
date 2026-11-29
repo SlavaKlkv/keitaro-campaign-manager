@@ -40,7 +40,7 @@ export function NewStreamForm({
       style={{
         marginTop: "1rem",
         paddingTop: "1rem",
-        borderTop: "1px solid var(--border-subtle)",
+        borderTop: "1px solid var(--line-soft)",
       }}
     >
       <div className="field">

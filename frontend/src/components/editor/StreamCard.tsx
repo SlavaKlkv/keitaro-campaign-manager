@@ -230,7 +230,7 @@ export function StreamCard({
           style={{
             marginBottom: "1rem",
             paddingBottom: "1rem",
-            borderBottom: "1px solid var(--border-subtle)",
+            borderBottom: "1px solid var(--line-soft)",
           }}
         >
           <div className="field">
@@ -323,10 +323,10 @@ export function StreamCard({
               <thead>
                 <tr>
                   <th>Offer</th>
-                  <th style={{ width: "10.625rem" }}>
+                  <th className="col-share">
                     Share (сумма: {activeSum}%)
                   </th>
-                  <th style={{ width: "8.75rem" }}>Actions</th>
+                  <th className="col-actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -435,11 +435,11 @@ export function StreamCard({
           </div>
 
           <div className="add-offer-row">
-            <div className="autocomplete" style={{ flex: 1 }}>
+            <div className="autocomplete">
               <input
                 type="text"
                 className="inline-input"
-                placeholder="Поиск оффера по ID или названию для добавления…"
+                placeholder="Поиск оффера по ID или названию…"
                 aria-label="Поиск оффера для добавления в поток"
                 disabled={st.pushing}
                 value={st.addQuery}

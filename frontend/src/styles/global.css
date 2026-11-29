@@ -6,6 +6,10 @@
   box-sizing: border-box;
 }
 
+html {
+  overflow-x: clip;
+}
+
 html,
 body {
   margin: 0;
@@ -16,6 +20,8 @@ body {
   color: var(--text);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 button,
@@ -30,6 +36,16 @@ button:not(:disabled),
 select:not(:disabled),
 a[href] {
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1rem 1rem;
 }
 
 input[type="checkbox"],
@@ -112,12 +128,36 @@ code {
 .nav-tabs {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.25rem;
   padding: 0.1875rem;
   border-radius: var(--radius-md);
   background: var(--panel-2);
   border: 1px solid var(--line);
   max-width: 100%;
+}
+
+/* Горизонтальная лента вкладок (много пунктов, mobile-friendly) */
+.nav-tabs-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+}
+
+.nav-tabs-scroll .nav-tab {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
+.main-container .nav-tabs-scroll,
+.stack > .nav-tabs-scroll {
+  width: 100%;
 }
 
 .nav-tab {
@@ -157,10 +197,15 @@ code {
   padding: 0 0.625rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
-  background: var(--panel-2);
+  background-color: var(--panel-2);
   color: var(--text);
   font-size: 0.8125rem;
   transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.topbar-select {
+  padding-right: 2rem;
+  background-position: right 0.625rem center;
 }
 
 .topbar-control:hover:not(:disabled),
@@ -171,6 +216,60 @@ code {
 
 .topbar-control::placeholder,
 .topbar-input::placeholder {
+  color: var(--muted);
+}
+
+/* Подписанное поле в шапке: метка + ввод, чтобы не путать со статус-бейджем */
+.topbar-field {
+  display: inline-flex;
+  align-items: stretch;
+  height: 2rem;
+  min-width: 11.75rem;
+  max-width: 14rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background-color: var(--panel-2);
+  overflow: hidden;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.topbar-field:hover,
+.topbar-field:focus-within {
+  border-color: var(--line-hover);
+}
+
+.topbar-field-label {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0 0.5rem 0 0.625rem;
+  border-right: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.topbar-field-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 5.5rem;
+  height: 100%;
+  padding: 0 0.625rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8125rem;
+}
+
+.topbar-field-input:focus {
+  outline: none;
+}
+
+.topbar-field-input::placeholder {
   color: var(--muted);
 }
 
@@ -265,10 +364,6 @@ code {
   max-width: 78rem;
   margin: 0 auto;
   padding: 1.5rem 1.5rem 3.5rem;
-}
-
-.main-container .nav-tabs {
-  flex-wrap: wrap;
 }
 
 .stack {
@@ -423,10 +518,15 @@ code {
   padding: 0.5625rem 0.75rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
-  background: var(--input-bg);
+  background-color: var(--input-bg);
   color: var(--text);
   font-size: 0.875rem;
   transition: border-color 0.15s ease;
+}
+
+.field select,
+select.input {
+  padding-right: 2.25rem;
 }
 
 .field input:hover:not(:disabled),
@@ -491,6 +591,15 @@ code {
   border-radius: var(--radius-md);
   background: var(--panel-2);
   border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.url-box code,
+.url-copy-row code,
+.data-table code,
+.alert code {
+  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .geo-row {
@@ -757,6 +866,8 @@ code {
   border-radius: var(--radius-md);
   font-size: 0.8125rem;
   border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .alert-danger {
@@ -1032,6 +1143,44 @@ code {
   gap: 0.625rem;
 }
 
+.add-offer-row > .autocomplete {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.inline-input {
+  width: 100%;
+  padding: 0.5625rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background-color: var(--input-bg);
+  color: var(--text);
+  font-size: 0.875rem;
+  transition: border-color 0.15s ease;
+}
+
+.inline-input:hover:not(:disabled) {
+  border-color: var(--line-hover);
+}
+
+.inline-input::placeholder {
+  color: var(--faint);
+}
+
+.col-share {
+  width: 10.625rem;
+}
+
+.col-actions {
+  width: 8.75rem;
+}
+
+.offer-cell > span:not(.mono-id):not(.tag):not(.status-badge) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .diff-list {
   margin: 0.5rem 0 0;
   padding: 0;
@@ -1183,43 +1332,105 @@ code {
 
 @media (max-width: 780px) {
   .topbar {
-    padding: 0.75rem 1rem;
+    padding: 0.75rem max(0.875rem, env(safe-area-inset-right))
+      0.75rem max(0.875rem, env(safe-area-inset-left));
     gap: 0.625rem;
+  }
+
+  .brand {
+    width: 100%;
+  }
+
+  .brand-text small {
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar-right {
+    order: 2;
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.5rem;
   }
 
   .topbar .nav-tabs {
     order: 3;
     width: 100%;
-    flex-wrap: wrap;
     justify-content: flex-start;
   }
 
   .nav-tab {
-    padding: 0.3125rem 0.5625rem;
+    padding: 0.4375rem 0.6875rem;
     font-size: 0.75rem;
     flex-shrink: 0;
-  }
-
-  .topbar-right {
-    flex-wrap: wrap;
-    width: 100%;
-    justify-content: space-between;
+    min-height: 2.25rem;
   }
 
   .topbar-select,
   .topbar-input,
   .topbar-control {
-    flex: 1 1 7.5rem;
+    flex: 1 1 8rem;
     min-width: 0;
-    font-size: 0.75rem;
+    width: auto;
+    font-size: 0.8125rem;
+    height: 2.5rem;
+  }
+
+  .topbar-field {
+    flex: 1 1 11rem;
+    min-width: 0;
+    max-width: none;
+    height: 2.5rem;
+  }
+
+  .topbar-field-input {
+    font-size: 1rem;
+  }
+
+  .health-badge {
+    flex-shrink: 0;
+    height: 2.5rem;
+  }
+
+  .theme-switch {
+    flex-shrink: 0;
+    height: 2.5rem;
+  }
+
+  .theme-option {
+    width: 1.875rem;
+    height: 1.875rem;
   }
 
   .main-container {
-    padding: 1rem 0.875rem 2.5rem;
+    padding: 1rem max(0.875rem, env(safe-area-inset-right))
+      calc(2.5rem + env(safe-area-inset-bottom))
+      max(0.875rem, env(safe-area-inset-left));
   }
 
   .card {
     padding: 1rem;
+  }
+
+  .card-head > :first-child,
+  .section-head > :first-child,
+  .result-head > :first-child {
+    flex-basis: 100%;
+  }
+
+  .card-head > :last-child:not(:first-child),
+  .section-head > :last-child:not(:first-child),
+  .result-head > :last-child:not(:first-child) {
+    width: 100%;
+  }
+
+  .card-head .btn-row,
+  .section-head .btn-row,
+  .result-head .btn-row {
+    width: 100%;
   }
 
   .form-grid,
@@ -1234,7 +1445,245 @@ code {
     grid-column: span 1;
   }
 
+  .ref-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .ref-search {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .col-share,
+  .col-actions {
+    width: auto;
+  }
+
+  .btn {
+    min-height: 2.5rem;
+  }
+
+  .btn-sm {
+    min-height: 2.25rem;
+  }
+
+  .field input,
+  .field select,
+  .input,
+  .inline-input,
+  .bulk-textarea {
+    min-height: 2.75rem;
+    font-size: 1rem; /* iOS не зумит поля ≥16px */
+  }
+
+  .bulk-textarea {
+    min-height: 8rem;
+  }
+
+  .chip-btn {
+    min-height: 2.25rem;
+    min-width: 2.5rem;
+    padding: 0.4375rem 0.6875rem;
+  }
+
+  .checkbox-pill {
+    min-height: 2.5rem;
+    white-space: normal;
+  }
+
+  .card-head .btn-row .btn,
+  .section-head .btn-row .btn {
+    flex: 1 1 calc(50% - 0.375rem);
+  }
+
+  .modal-backdrop {
+    padding: max(0.75rem, env(safe-area-inset-top))
+      max(0.75rem, env(safe-area-inset-right))
+      max(0.75rem, env(safe-area-inset-bottom))
+      max(0.75rem, env(safe-area-inset-left));
+    align-items: flex-end;
+  }
+
+  .modal-dialog {
+    max-width: 100%;
+  }
+
+  .modal-actions {
+    justify-content: stretch;
+  }
+
+  .modal-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* Пагинация таблиц */
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.pagination-summary {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pagination-link,
+.pagination-page {
+  min-width: 2.25rem;
+  height: 2.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  padding: 0 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: center;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.pagination-link:hover:not(:disabled),
+button.pagination-page:hover:not(:disabled) {
+  border-color: var(--line-hover);
+}
+
+.pagination-link:disabled,
+.pagination-page:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pagination-pages {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.pagination-page.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+  cursor: default;
+}
+
+.pagination-ellipsis {
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.pagination-per-page {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.pagination-per-page select {
+  width: auto;
+  height: 2.25rem;
+  padding: 0 2.25rem 0 0.75rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--line);
+  background-color: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.pagination-per-page select:hover:not(:disabled) {
+  border-color: var(--line-hover);
+}
+
+@media (max-width: 640px) {
+  .page-title {
+    font-size: 1.1875rem;
+  }
+
+  .card-head h2,
+  .section-head h1,
+  .result-head h2 {
+    font-size: 1.0625rem;
+  }
+
+  .pagination {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .pagination-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+
+  .pagination-pages {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.25rem;
+    order: 2;
+  }
+
+  .pagination-link {
+    order: 1;
+  }
+
+  .pagination-link:last-of-type {
+    order: 3;
+  }
+
+  .pagination-per-page {
+    align-self: stretch;
+    justify-content: space-between;
+  }
+
+  .pagination-link,
+  .pagination-page {
+    min-width: 2.25rem;
+    height: 2.25rem;
+    padding: 0 0.5625rem;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 0.5rem 0.5rem;
+  }
+
+  .share-input {
+    width: 3.75rem;
+  }
+
+  .btn-row > .input,
+  .btn-row > select {
+    flex: 1 1 100%;
+    min-width: 0;
     max-width: 100%;
   }
 }

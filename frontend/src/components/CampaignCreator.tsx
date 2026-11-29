@@ -281,7 +281,7 @@ export function CampaignCreator({
           style={{
             marginBottom: "1rem",
             paddingBottom: "1rem",
-            borderBottom: "1px solid var(--border-subtle)",
+            borderBottom: "1px solid var(--line-soft)",
           }}
         >
           <div className="field">
