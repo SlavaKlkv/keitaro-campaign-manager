@@ -238,12 +238,78 @@ export async function triggerDownload(
   URL.revokeObjectURL(objectUrl);
 }
 
+export type HealthResponse = {
+  status: string;
+  database: string;
+  demo_mode?: boolean;
+};
+
+/** Читает /health; 503 degraded с телом ответа не считается сетевой ошибкой. */
+async function fetchHealth(): Promise<HealthResponse> {
+  let response: Response;
+  try {
+    response = await fetch("/health", {
+      headers: {
+        "Content-Type": "application/json",
+        ...buildRuntimeHeaders(),
+      },
+    });
+  } catch {
+    throw new ApiError("API недоступен", 0);
+  }
+
+  if (response.status === 401) {
+    unauthorizedHandler?.();
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  const health =
+    payload &&
+    typeof payload === "object" &&
+    typeof (payload as HealthResponse).status === "string" &&
+    typeof (payload as HealthResponse).database === "string"
+      ? (payload as HealthResponse)
+      : null;
+
+  if (health && (response.ok || response.status === 503)) {
+    return health;
+  }
+
+  let message = `Ошибка запроса (${response.status})`;
+  let code: string | undefined;
+  let requestId: string | undefined =
+    response.headers?.get("X-Request-ID") ?? undefined;
+  if (payload && typeof payload === "object") {
+    const data = payload as {
+      code?: string;
+      request_id?: string;
+      detail?: unknown;
+    };
+    if (typeof data.code === "string") code = data.code;
+    if (typeof data.request_id === "string") requestId = data.request_id;
+    if (typeof data.detail === "string") {
+      message = data.detail;
+    } else if (Array.isArray(data.detail)) {
+      message = data.detail
+        .map((item: { msg?: string }) => item.msg || JSON.stringify(item))
+        .join("; ");
+    } else if (data.detail && typeof data.detail === "object") {
+      const detailObj = data.detail as { message?: string };
+      message = detailObj.message || JSON.stringify(data.detail);
+    }
+  }
+  throw new ApiError(message, response.status, code, requestId);
+}
+
 /** Клиент REST API собственного backend. */
 export const api = {
-  getHealth: () =>
-    requestJson<{ status: string; database: string; demo_mode?: boolean }>(
-      "/health"
-    ),
+  getHealth: () => fetchHealth(),
   getMeta: (refresh = false) =>
     requestJson<MetaResponse>(
       refresh ? "/api/v1/meta?refresh=true" : "/api/v1/meta"

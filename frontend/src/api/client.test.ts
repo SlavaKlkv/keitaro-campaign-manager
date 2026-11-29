@@ -75,6 +75,30 @@ describe("api client runtime headers and error handling", () => {
     expect(getStoredProfile()).toBe("");
   });
 
+  it("принимает 503 /health как degraded без ApiError", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: "degraded",
+          database: "unavailable",
+          demo_mode: false,
+        }),
+        {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await api.getHealth();
+    expect(res).toEqual({
+      status: "degraded",
+      database: "unavailable",
+      demo_mode: false,
+    });
+  });
+
   it("вызывает unauthorizedHandler на 401 и парсит разные форматы detail в ApiError", async () => {
     const onUnauthorized = vi.fn();
     setUnauthorizedHandler(onUnauthorized);

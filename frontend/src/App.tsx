@@ -13,6 +13,7 @@ import { BulkOperations } from "./components/BulkOperations";
 import { CampaignCreator } from "./components/CampaignCreator";
 import { CampaignEditor } from "./components/CampaignEditor";
 import { ConfirmModal } from "./components/ConfirmModal";
+import { HealthBadge } from "./components/HealthBadge";
 import { Logo } from "./components/Logo";
 import { OperationLogs } from "./components/OperationLogs";
 import { ReferencesCatalog } from "./components/ReferencesCatalog";
@@ -151,9 +152,12 @@ export function App() {
       .getHealth()
       .then((data) => {
         setHealth(data);
-        setHealthError(data.status !== "ok");
+        setHealthError(false);
       })
-      .catch(() => setHealthError(true));
+      .catch(() => {
+        setHealth(null);
+        setHealthError(true);
+      });
   }, []);
 
   const loadMeta = useCallback(async (refresh = false): Promise<boolean> => {
@@ -186,17 +190,6 @@ export function App() {
   }, [loadMeta]);
 
   const isDemoMode = Boolean(meta?.demo_mode || health?.demo_mode);
-  const dotClass = healthError ? "err" : health?.status === "ok" ? "ok" : "";
-  const statusLabel = healthError
-    ? "API недоступен"
-    : health
-      ? `API: ${health.status} · БД: ${health.database}`
-      : "Проверка API…";
-  const shortStatusLabel = healthError
-    ? "API · нет"
-    : health
-      ? "API"
-      : "API…";
 
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -322,16 +315,7 @@ export function App() {
               DEMO
             </span>
           )}
-          <div
-            className="health-badge"
-            role="status"
-            aria-live="polite"
-            aria-label={statusLabel}
-            title={statusLabel}
-          >
-            <span className={`health-dot ${dotClass}`} aria-hidden="true" />
-            <span>{shortStatusLabel}</span>
-          </div>
+          <HealthBadge health={health} unreachable={healthError} />
           <ThemeSwitcher />
         </div>
       </header>
