@@ -7,6 +7,7 @@ from typing import Any, Protocol
 import httpx
 
 from app.config import Settings
+from app.exceptions import UpstreamError
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +60,7 @@ class KeitaroClientProtocol(Protocol):
     async def list_traffic_sources(self) -> Any: ...
 
 
-class KeitaroError(Exception):
+class KeitaroError(UpstreamError):
     """Ошибка взаимодействия с Keitaro Admin API."""
 
     def __init__(
@@ -67,11 +68,18 @@ class KeitaroError(Exception):
         message: str,
         status_code: int = 502,
         upstream_status: int | None = None,
+        code: str | None = None,
     ) -> None:
-        self.message = message
-        self.status_code = status_code
+        resolved_code = code
+        if resolved_code is None:
+            if status_code == 504:
+                resolved_code = "keitaro_timeout"
+            elif upstream_status == 404 or status_code == 404:
+                resolved_code = "keitaro_not_found"
+            else:
+                resolved_code = "keitaro_error"
         self.upstream_status = upstream_status
-        super().__init__(message)
+        super().__init__(message, status_code=status_code, code=resolved_code)
 
 
 def _extract_error_detail(response: httpx.Response) -> str:

@@ -3,13 +3,14 @@
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db, log_operation
 from app.deps import get_keitaro_client
-from app.keitaro import KeitaroClientProtocol, KeitaroError
+from app.exceptions import ConflictError, NotFoundError, UpstreamError, ValidationAppError
+from app.keitaro import KeitaroClientProtocol
 from app.keitaro_helpers import extract_rows
 from app.schemas import (
     StreamCreateRequest,
@@ -30,16 +31,13 @@ async def get_stream_detail(
 ) -> StreamInfo:
     """Возвращает один поток по ID вместе с фильтрами и офферами."""
     stream_id = id
-    try:
-        stream_raw, offers_raw = await asyncio.gather(
-            client.get_stream(stream_id),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    stream_raw, offers_raw = await asyncio.gather(
+        client.get_stream(stream_id),
+        client.list_offers(),
+    )
 
     if not isinstance(stream_raw, dict) or stream_raw.get("id") is None:
-        raise HTTPException(status_code=404, detail=f"Поток #{stream_id} не найден")
+        raise NotFoundError(f"Поток #{stream_id} не найден")
 
     offer_catalog: dict[int, dict[str, Any]] = {
         int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
@@ -57,13 +55,10 @@ async def create_stream(
     """Создаёт новый поток (Geo-редирект или поток с оффером) в существующей кампании."""
     settings = get_settings()
     campaign_id = payload.campaign_id
-    try:
-        streams_raw, offers_raw = await asyncio.gather(
-            client.list_campaign_streams(campaign_id),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    streams_raw, offers_raw = await asyncio.gather(
+        client.list_campaign_streams(campaign_id),
+        client.list_offers(),
+    )
 
     existing_streams = extract_rows(streams_raw)
     max_pos = max(
@@ -92,20 +87,17 @@ async def create_stream(
     else:
         assert payload.offer_id is not None
         if payload.offer_id not in offer_catalog:
-            raise HTTPException(status_code=422, detail=f"Оффер #{payload.offer_id} не найден в Keitaro")
+            raise ValidationAppError(f"Оффер #{payload.offer_id} не найден в Keitaro")
         stream_payload["schema"] = "landings"
         stream_payload["action_type"] = "do_nothing"
         stream_payload["offers"] = [{"offer_id": payload.offer_id, "share": 100, "state": "active"}]
         if payload.country_codes:
             stream_payload["filters"] = [{"name": "country", "mode": "accept", "payload": payload.country_codes}]
 
-    try:
-        created = await client.create_stream(stream_payload)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    created = await client.create_stream(stream_payload)
 
     if not isinstance(created, dict) or created.get("id") is None:
-        raise HTTPException(status_code=502, detail="Keitaro не вернул созданный поток")
+        raise UpstreamError("Keitaro не вернул созданный поток")
 
     stream_id = int(created["id"])
     log_operation(
@@ -129,16 +121,13 @@ async def update_stream(
 ) -> StreamInfo:
     """Обновляет название, GEO-фильтр и URL редиректа потока."""
     stream_id = id
-    try:
-        stream_raw, offers_raw = await asyncio.gather(
-            client.get_stream(stream_id),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    stream_raw, offers_raw = await asyncio.gather(
+        client.get_stream(stream_id),
+        client.list_offers(),
+    )
 
     if not isinstance(stream_raw, dict) or stream_raw.get("id") is None:
-        raise HTTPException(status_code=404, detail=f"Поток #{stream_id} не найден")
+        raise NotFoundError(f"Поток #{stream_id} не найден")
 
     campaign_id = safe_int(stream_raw.get("campaign_id"), 0) or 0
     update_data: dict[str, Any] = {}
@@ -147,19 +136,13 @@ async def update_stream(
 
     if payload.redirect_url is not None:
         if stream_raw.get("schema") == "landings":
-            raise HTTPException(
-                status_code=409,
-                detail="URL редиректа можно менять только у redirect-потока",
-            )
+            raise ConflictError("URL редиректа можно менять только у redirect-потока")
         update_data["action_payload"] = payload.redirect_url
 
     if payload.country_codes is not None:
         update_data["filters"] = build_updated_country_filters(stream_raw, payload.country_codes)
 
-    try:
-        updated = await client.update_stream(stream_id, update_data)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    updated = await client.update_stream(stream_id, update_data)
 
     merged = dict(stream_raw)
     merged.update(update_data)
@@ -189,19 +172,13 @@ async def delete_stream(
 ) -> dict[str, Any]:
     """Удаляет поток в Keitaro и очищает его снимки."""
     stream_id = id
-    try:
-        stream_raw = await client.get_stream(stream_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    stream_raw = await client.get_stream(stream_id)
 
     if not isinstance(stream_raw, dict) or stream_raw.get("id") is None:
-        raise HTTPException(status_code=404, detail=f"Поток #{stream_id} не найден")
+        raise NotFoundError(f"Поток #{stream_id} не найден")
 
     campaign_id = safe_int(stream_raw.get("campaign_id"), 0) or 0
-    try:
-        await client.delete_stream(stream_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    await client.delete_stream(stream_id)
 
     delete_stream_snapshots(db, stream_id)
     log_operation(
@@ -222,23 +199,17 @@ async def _set_stream_state(
     db: Session,
     client: KeitaroClientProtocol,
 ) -> StreamStateUpdateResponse:
-    try:
-        stream_raw = await client.get_stream(stream_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    stream_raw = await client.get_stream(stream_id)
 
     if not isinstance(stream_raw, dict) or stream_raw.get("id") is None:
-        raise HTTPException(status_code=404, detail=f"Поток #{stream_id} не найден")
+        raise NotFoundError(f"Поток #{stream_id} не найден")
 
     campaign_id = safe_int(stream_raw.get("campaign_id"), 0) or 0
     target_state = "active" if action == "enable" else "disabled"
-    try:
-        if action == "enable":
-            updated = await client.enable_stream(stream_id)
-        else:
-            updated = await client.disable_stream(stream_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    if action == "enable":
+        updated = await client.enable_stream(stream_id)
+    else:
+        updated = await client.disable_stream(stream_id)
 
     resolved_state = str(updated.get("state") or target_state) if isinstance(updated, dict) else target_state
     log_operation(

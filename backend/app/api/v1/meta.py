@@ -3,13 +3,13 @@
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.cache import meta_cache
 from app.config import get_settings
 from app.demo_keitaro import DemoKeitaroClient
 from app.deps import get_keitaro_client
-from app.keitaro import KeitaroClientProtocol, KeitaroError
+from app.keitaro import KeitaroClientProtocol
 from app.keitaro_helpers import extract_rows, pick_default_id
 from app.profiles import get_active_profile_id, list_configured_profiles, resolve_profile
 from app.schemas import DomainItem, GroupItem, KeitaroProfileInfo, MetaResponse, OfferItem, TrafficSourceItem
@@ -48,15 +48,12 @@ async def get_meta(
             cached_payload, cached_at = cached
             return cached_payload.model_copy(update={"cached": True, "cached_at": cached_at})
 
-    try:
-        domains_raw, groups_raw, sources_raw, offers_raw = await asyncio.gather(
-            client.list_domains(),
-            client.list_groups("campaigns"),
-            client.list_traffic_sources(),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    domains_raw, groups_raw, sources_raw, offers_raw = await asyncio.gather(
+        client.list_domains(),
+        client.list_groups("campaigns"),
+        client.list_traffic_sources(),
+        client.list_offers(),
+    )
 
     domain_rows = [r for r in extract_rows(domains_raw) if r.get("state") != "deleted"]
     group_rows = extract_rows(groups_raw)

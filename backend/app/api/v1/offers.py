@@ -3,9 +3,10 @@
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from app.deps import get_keitaro_client
+from app.exceptions import NotFoundError
 from app.keitaro import KeitaroClientProtocol, KeitaroError
 from app.keitaro_helpers import extract_rows
 from app.schemas import OfferDetailResponse, OfferItem, OfferUsageResponse, OfferUsageStreamItem
@@ -27,13 +28,10 @@ async def get_offer_detail(
 ) -> OfferDetailResponse:
     """Возвращает детальную информацию об оффере по ID из Keitaro."""
     offer_id = id
-    try:
-        raw = await client.get_offer(offer_id)
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    raw = await client.get_offer(offer_id)
 
     if not isinstance(raw, dict) or raw.get("id") is None:
-        raise HTTPException(status_code=404, detail=f"Оффер #{offer_id} не найден")
+        raise NotFoundError(f"Оффер #{offer_id} не найден")
 
     raw_countries = raw.get("country")
     countries = [str(c) for c in raw_countries] if isinstance(raw_countries, list) else []
@@ -63,13 +61,10 @@ async def get_offer_usage(
 ) -> OfferUsageResponse:
     """Возвращает список всех кампаний и потоков, где используется указанный оффер."""
     offer_id = id
-    try:
-        campaigns, offers_raw = await asyncio.gather(
-            fetch_all_campaigns(client),
-            client.list_offers(),
-        )
-    except KeitaroError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    campaigns, offers_raw = await asyncio.gather(
+        fetch_all_campaigns(client),
+        client.list_offers(),
+    )
 
     offer_row = next((r for r in extract_rows(offers_raw) if safe_int(r.get("id")) == offer_id), None)
     if offer_row is None:
@@ -79,11 +74,11 @@ async def get_offer_usage(
                 offer_row = single_offer
         except KeitaroError as exc:
             if exc.upstream_status == 404:
-                raise HTTPException(status_code=404, detail=f"Оффер #{offer_id} не найден") from exc
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+                raise NotFoundError(f"Оффер #{offer_id} не найден") from exc
+            raise
 
     if offer_row is None:
-        raise HTTPException(status_code=404, detail=f"Оффер #{offer_id} не найден")
+        raise NotFoundError(f"Оффер #{offer_id} не найден")
 
     raw_country = offer_row.get("country")
     offer_item = OfferItem(

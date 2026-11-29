@@ -2,10 +2,9 @@
 
 from collections.abc import AsyncGenerator
 
-from fastapi import HTTPException, status
-
 from app.config import get_settings
 from app.demo_keitaro import get_demo_keitaro_client
+from app.exceptions import ServiceUnavailableError
 from app.keitaro import KeitaroClient, KeitaroClientProtocol
 from app.profiles import resolve_profile
 
@@ -29,10 +28,7 @@ async def get_keitaro_client() -> AsyncGenerator[KeitaroClientProtocol]:
         return
 
     if not profile.base_url or not profile.api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Учётные данные Keitaro (KEITARO_BASE_URL / KEITARO_API_KEY) не настроены",
-        )
+        raise ServiceUnavailableError("Учётные данные Keitaro (KEITARO_BASE_URL / KEITARO_API_KEY) не настроены")
 
     pool_key = (
         profile.base_url,

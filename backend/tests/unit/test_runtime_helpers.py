@@ -5,10 +5,10 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
-from fastapi import HTTPException
 import pytest
 
 from app import deps, monitor
+from app.exceptions import ServiceUnavailableError
 from app.keitaro_helpers import build_tracking_url, extract_rows, pick_default_id
 from app.profiles import KeitaroProfile, current_profile_id
 
@@ -37,7 +37,7 @@ async def test_get_keitaro_client_without_credentials_returns_503(monkeypatch: p
     profile = KeitaroProfile(id="default", name="Default", base_url="", api_key="")
     monkeypatch.setattr(deps, "get_settings", _settings)
     monkeypatch.setattr(deps, "resolve_profile", lambda _s: profile)
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ServiceUnavailableError) as exc_info:
         await _first(deps.get_keitaro_client())
     assert exc_info.value.status_code == 503
 

@@ -74,7 +74,11 @@ def unauthorized_response() -> JSONResponse:
     """Возвращает 401 Unauthorized с заголовком WWW-Authenticate."""
     return JSONResponse(
         status_code=401,
-        content={"detail": "Требуется авторизация (HTTP Basic Auth)"},
+        content={
+            "detail": "Требуется авторизация (HTTP Basic Auth)",
+            "code": "unauthorized",
+            "request_id": get_current_request_id(),
+        },
         headers={"WWW-Authenticate": 'Basic realm="KT Studio"'},
     )
 
@@ -90,6 +94,7 @@ def resolve_actor(request: Request, settings: Settings) -> tuple[bool, str]:
         authed_user = verify_basic_auth_header(request.headers.get("Authorization"), settings)
         if authed_user is None:
             return False, "anonymous"
-        return True, header_actor or authed_user
+        # При включённой Basic Auth доверяем только подтверждённому логину, а не заголовку X-Actor
+        return True, authed_user
 
     return True, header_actor or "anonymous"

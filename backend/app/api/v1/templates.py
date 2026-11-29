@@ -2,11 +2,12 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db, log_operation
+from app.exceptions import NotFoundError
 from app.models import CampaignTemplate
 from app.schemas import CampaignTemplateCreateRequest, CampaignTemplateItem
 
@@ -71,7 +72,7 @@ def delete_template(
     """Удаляет шаблон по ID."""
     entry = db.get(CampaignTemplate, id)
     if entry is None:
-        raise HTTPException(status_code=404, detail=f"Шаблон #{id} не найден")
+        raise NotFoundError(f"Шаблон #{id} не найден")
     name = entry.name
     kind = entry.kind
     db.delete(entry)

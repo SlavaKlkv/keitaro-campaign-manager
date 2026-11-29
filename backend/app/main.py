@@ -9,8 +9,11 @@ import time
 import uuid
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
@@ -19,6 +22,7 @@ from app.api.v1.router import router as api_v1_router
 from app.auth import (
     current_actor,
     current_request_id,
+    get_current_request_id,
     resolve_actor,
     unauthorized_response,
     warn_if_partial_auth_config,
@@ -26,7 +30,7 @@ from app.auth import (
 from app.config import get_settings
 from app.database import engine
 from app.deps import close_all_keitaro_clients
-from app.keitaro import KeitaroError
+from app.exceptions import AppError
 from app.logging_config import configure_logging
 from app.monitor import health_monitor_loop, stop_background_task
 from app.profiles import current_profile_id
@@ -79,19 +83,74 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    @application.exception_handler(KeitaroError)
-    async def keitaro_error_handler(_request: Request, exc: KeitaroError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+    def _request_id_from(request: Request) -> str:
+        state_id = getattr(request.state, "request_id", None)
+        return str(state_id) if state_id else get_current_request_id()
+
+    @application.exception_handler(AppError)
+    async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
+        req_id = _request_id_from(request)
+        content: dict[str, object] = {
+            "detail": exc.message,
+            "code": exc.code,
+            "request_id": req_id,
+        }
+        if exc.details is not None:
+            content["errors"] = exc.details
+        resp = JSONResponse(status_code=exc.status_code, content=content)
+        _apply_security_headers(resp, req_id)
+        return resp
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        req_id = _request_id_from(request)
+        errors = jsonable_encoder(exc.errors())
+        resp = JSONResponse(
+            status_code=422,
+            content={
+                "detail": errors,
+                "code": "validation_error",
+                "request_id": req_id,
+                "errors": errors,
+            },
+        )
+        _apply_security_headers(resp, req_id)
+        return resp
+
+    @application.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        req_id = _request_id_from(request)
+        resp = JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "detail": exc.detail,
+                "code": f"http_{exc.status_code}",
+                "request_id": req_id,
+            },
+            headers=exc.headers,
+        )
+        _apply_security_headers(resp, req_id)
+        return resp
 
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        req_id = _request_id_from(request)
         logger.exception(
             "Необработанное исключение %s %s: %s",
             request.method,
             request.url.path,
             exc,
         )
-        return JSONResponse(status_code=500, content={"detail": "Внутренняя ошибка сервера"})
+        resp = JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Внутренняя ошибка сервера",
+                "code": "internal_error",
+                "request_id": req_id,
+            },
+        )
+        _apply_security_headers(resp, req_id)
+        return resp
 
     @application.middleware("http")
     async def actor_and_auth_middleware(
@@ -99,6 +158,7 @@ def create_app() -> FastAPI:
         call_next: RequestResponseEndpoint,
     ) -> Response:
         request_id = _resolve_request_id(request)
+        request.state.request_id = request_id
         req_token = current_request_id.set(request_id)
         current_settings = get_settings()
         ok, actor = resolve_actor(request, current_settings)
