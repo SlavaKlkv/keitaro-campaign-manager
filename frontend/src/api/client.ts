@@ -17,6 +17,7 @@ import type {
   CampaignUpdatePayload,
   CloneGeosResponse,
   MetaResponse,
+  OfferDetailResponse,
   OfferUsageResponse,
   OperationLogItem,
   StreamCreatePayload,
@@ -76,6 +77,8 @@ export const api = {
     ),
   getMeta: (refresh = false) =>
     requestJson<MetaResponse>(refresh ? "/api/meta?refresh=true" : "/api/meta"),
+  getOffer: (offerId: number) =>
+    requestJson<OfferDetailResponse>(`/api/offers/${offerId}`),
   listCampaigns: () => requestJson<CampaignSummary[]>("/api/campaigns"),
   createCampaign: (payload: CampaignCreatePayload) =>
     requestJson<CampaignCreateResponse>("/api/campaigns", {

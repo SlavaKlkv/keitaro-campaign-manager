@@ -44,6 +44,25 @@ class OfferItem(BaseModel):
     country: list[str] = Field(default_factory=list)
 
 
+class OfferDetailResponse(BaseModel):
+    """Детальная карточка оффера из Keitaro (GET /offers/{id})."""
+
+    id: int
+    name: str
+    group_id: int | None = None
+    group: str | None = None
+    state: str | None = None
+    country: list[str] = Field(default_factory=list)
+    offer_type: str | None = None
+    action_type: str | None = None
+    action_payload: str | None = None
+    affiliate_network_id: int | None = None
+    payout_value: float | None = None
+    payout_currency: str | None = None
+    payout_type: str | None = None
+    notes: str | None = None
+
+
 class MetaResponse(BaseModel):
     """Справочники Keitaro для форм создания кампаний и редактора."""
 

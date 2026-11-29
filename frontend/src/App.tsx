@@ -5,10 +5,11 @@ import { CampaignCreator } from "./components/CampaignCreator";
 import { CampaignEditor } from "./components/CampaignEditor";
 import { Logo } from "./components/Logo";
 import { OperationLogs } from "./components/OperationLogs";
+import { ReferencesCatalog } from "./components/ReferencesCatalog";
 import { ThemeSwitcher } from "./components/ThemeSwitcher";
 import type { MetaResponse, PendingRollback } from "./types";
 
-type ActiveTab = "creator" | "editor" | "bulk" | "logs";
+type ActiveTab = "creator" | "editor" | "bulk" | "references" | "logs";
 
 interface HealthState {
   status: string;
@@ -106,6 +107,13 @@ export function App() {
           </button>
           <button
             type="button"
+            className={`nav-tab ${tab === "references" ? "active" : ""}`}
+            onClick={() => setTab("references")}
+          >
+            Справочники
+          </button>
+          <button
+            type="button"
             className={`nav-tab ${tab === "logs" ? "active" : ""}`}
             onClick={() => setTab("logs")}
           >
@@ -155,6 +163,18 @@ export function App() {
         {tab === "bulk" && (
           <BulkOperations
             meta={meta}
+            onOpenInEditor={(campaignId) => {
+              setSelectedCampaignId(campaignId);
+              setTab("editor");
+            }}
+          />
+        )}
+        {tab === "references" && (
+          <ReferencesCatalog
+            meta={meta}
+            metaLoading={metaLoading}
+            metaError={metaError}
+            onReloadMeta={(refresh = true) => void loadMeta(refresh)}
             onOpenInEditor={(campaignId) => {
               setSelectedCampaignId(campaignId);
               setTab("editor");

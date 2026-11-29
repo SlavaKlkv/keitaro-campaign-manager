@@ -1103,3 +1103,37 @@ code {
   font-size: 0.8125rem;
   resize: vertical;
 }
+
+.ref-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.ref-subtabs {
+  flex-wrap: wrap;
+}
+
+.ref-search {
+  max-width: 18rem;
+}
+
+.ref-detail-panel {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+}
+
+.ref-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+}

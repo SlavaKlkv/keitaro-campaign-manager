@@ -172,3 +172,28 @@ def test_offer_usage_inspector_and_bulk_cleanup(demo_api_client: TestClient) -> 
     remaining_ids = [c["id"] for c in demo_api_client.get("/api/campaigns").json()]
     assert 101 not in remaining_ids
     assert 102 in remaining_ids
+
+
+def test_get_offer_detail_and_not_found(demo_api_client: TestClient) -> None:
+    """Проверяет GET /api/offers/{offer_id}: успешное чтение, ошибку Keitaro и пустой ответ (404)."""
+    ok_resp = demo_api_client.get("/api/offers/18001")
+    assert ok_resp.status_code == 200
+    offer = ok_resp.json()
+    assert offer["id"] == 18001
+    assert offer["name"] == "18001 Oxys Cream RO"
+    assert offer["country"] == ["RO"]
+    assert offer["state"] == "active"
+
+    missing_resp = demo_api_client.get("/api/offers/999999")
+    assert missing_resp.status_code == 502
+
+    class EmptyOfferClient(DemoKeitaroClient):
+        async def get_offer(self, offer_id: int) -> dict[str, object]:
+            return {}
+
+    async def _override_empty() -> AsyncGenerator[EmptyOfferClient]:
+        yield EmptyOfferClient()
+
+    app.dependency_overrides[get_keitaro_client] = _override_empty
+    empty_resp = demo_api_client.get("/api/offers/18001")
+    assert empty_resp.status_code == 404

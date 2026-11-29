@@ -30,6 +30,23 @@ export interface OfferItem {
   country: string[];
 }
 
+export interface OfferDetailResponse {
+  id: number;
+  name: string;
+  group_id?: number | null;
+  group?: string | null;
+  state?: string | null;
+  country: string[];
+  offer_type?: string | null;
+  action_type?: string | null;
+  action_payload?: string | null;
+  affiliate_network_id?: number | null;
+  payout_value?: number | null;
+  payout_currency?: string | null;
+  payout_type?: string | null;
+  notes?: string | null;
+}
+
 export interface MetaResponse {
   domains: DomainItem[];
   groups: GroupItem[];
