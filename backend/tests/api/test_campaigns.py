@@ -17,9 +17,16 @@ from app.models import OperationLog
 class FakeKeitaroClient:
     """Поддельный клиент Keitaro для изолированных API-тестов."""
 
-    def __init__(self, *, fail_second_stream: bool = False, fail_delete_campaign: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        fail_second_stream: bool = False,
+        fail_delete_campaign: bool = False,
+        fail_update_stream: bool = False,
+    ) -> None:
         self.fail_second_stream = fail_second_stream
         self.fail_delete_campaign = fail_delete_campaign
+        self.fail_update_stream = fail_update_stream
         self.created_campaigns: list[dict[str, Any]] = []
         self.created_streams: list[dict[str, Any]] = []
         self.disabled_campaigns: list[int] = []
@@ -84,6 +91,41 @@ class FakeKeitaroClient:
         if self.fail_delete_campaign:
             raise KeitaroError("Delete campaign failed", status_code=500)
         self.deleted_campaigns.append(campaign_id)
+
+    async def get_campaign(self, campaign_id: int) -> dict[str, Any] | None:
+        if campaign_id == 101:
+            return {"id": 101, "name": "Existing Campaign", "state": "active"}
+        return None
+
+    async def update_campaign(self, campaign_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
+        if campaign_id == 101:
+            return {"id": 101, **payload}
+        return None
+
+    async def list_campaign_streams(self, campaign_id: int) -> list[dict[str, Any]]:
+        if campaign_id != 101:
+            return []
+        return [
+            {
+                "id": 501,
+                "campaign_id": 101,
+                "position": 1,
+                "schema": "redirect",
+                "action_payload": "https://google.com",
+            },
+            {
+                "id": 502,
+                "campaign_id": 101,
+                "position": 2,
+                "schema": "landings",
+                "offers": [{"offer_id": 18001, "share": 100, "state": "active"}],
+            },
+        ]
+
+    async def update_stream(self, stream_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+        if self.fail_update_stream:
+            raise KeitaroError("Update stream failed", status_code=502)
+        return {"id": stream_id, **payload}
 
 
 @pytest.fixture()
@@ -242,4 +284,87 @@ def test_create_campaign_falls_back_to_disable_when_delete_fails(
     assert broken.disabled_campaigns == [777]
     logs = db_session.scalars(select(OperationLog)).all()
     assert len(logs) == 1
+    assert logs[0].status == "error"
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [
+        ("domain_id", 9999),
+        ("group_id", 9999),
+        ("traffic_source_id", 9999),
+        ("offer_id", 9999),
+    ],
+)
+def test_create_campaign_rejects_unknown_catalog_refs(
+    client_with_fake_kt: TestClient,
+    field: str,
+    bad_value: int,
+) -> None:
+    """Неизвестный domain/group/traffic_source/offer возвращает 422."""
+    payload: dict[str, Any] = {
+        "name": "Bad Ref",
+        "country_code": "DE",
+        "offer_id": 18001,
+        "domain_id": 10,
+        "group_id": 21,
+        "traffic_source_id": 31,
+    }
+    payload[field] = bad_value
+    resp = client_with_fake_kt.post("/api/v1/campaigns", json=payload)
+    assert resp.status_code == 422
+
+
+def test_campaign_not_found_and_stream_validation_errors(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    """Проверяет 404/409/422 для отсутствующих кампаний и потоков и ошибку reorder."""
+    broken = FakeKeitaroClient(fail_update_stream=True)
+
+    async def _override() -> AsyncGenerator[FakeKeitaroClient]:
+        yield broken
+
+    app.dependency_overrides[get_keitaro_client] = _override
+    try:
+        assert api_client.get("/api/v1/campaigns/999").status_code == 404
+        assert api_client.get("/api/v1/campaigns/999/streams").status_code == 404
+        assert api_client.put("/api/v1/campaigns/999", json={"name": "X"}).status_code == 404
+
+        assert (
+            api_client.put(
+                "/api/v1/campaigns/101/streams/999/offers",
+                json={"offers": [{"offer_id": 18001, "share": 100, "state": "active"}]},
+            ).status_code
+            == 404
+        )
+        assert (
+            api_client.put(
+                "/api/v1/campaigns/101/streams/501/offers",
+                json={"offers": [{"offer_id": 18001, "share": 100, "state": "active"}]},
+            ).status_code
+            == 409
+        )
+        assert (
+            api_client.put(
+                "/api/v1/campaigns/101/streams/502/offers",
+                json={"offers": [{"offer_id": 99999, "share": 100, "state": "active"}]},
+            ).status_code
+            == 422
+        )
+
+        missing_reorder = api_client.put(
+            "/api/v1/campaigns/101/streams/reorder",
+            json={"stream_ids": [501, 999]},
+        )
+        assert missing_reorder.status_code == 404
+
+        reorder_err = api_client.put("/api/v1/campaigns/101/streams/reorder", json={"stream_ids": [502, 501]})
+        assert reorder_err.status_code == 502
+    finally:
+        app.dependency_overrides.pop(get_keitaro_client, None)
+
+    logs = db_session.scalars(select(OperationLog)).all()
+    assert len(logs) == 1
+    assert logs[0].operation == "stream.reorder"
     assert logs[0].status == "error"

@@ -16,7 +16,21 @@ from app.keitaro import KeitaroClient, KeitaroError
 from app.models import StreamOfferSnapshot
 from app.monitor import send_health_alerts
 from app.schemas import HealthNotifyCampaignPreview
-from app.services.keitaro_ops import escape_like, sanitize_csv_cell
+from app.services.keitaro_ops import (
+    apply_campaign_name_prefix,
+    build_stream_info,
+    build_updated_country_filters,
+    escape_like,
+    extract_country_codes,
+    fetch_all_campaigns,
+    gather_bounded,
+    normalize_stream_offers,
+    parse_optional_float,
+    parse_optional_int,
+    safe_int,
+    sanitize_csv_cell,
+    to_campaign_summary,
+)
 from app.services.offers import compute_stream_replacement, redistribute_shares_to_100, upsert_stream_snapshots
 
 
@@ -258,3 +272,83 @@ def test_auth_sanitizes_actor_rejects_bad_base64_and_protects_docs() -> None:
     assert "\n" not in clean_actor
     assert "\x00" not in clean_actor
     assert clean_actor == "alice forged user"
+
+
+async def test_keitaro_ops_parsers_gather_pagination_and_normalizers() -> None:
+    """Проверяет утилиты keitaro_ops: парсеры, gather_bounded, пагинацию и нормализацию потоков."""
+    assert safe_int(None, 5) == 5
+    assert safe_int(True, 5) == 5
+    assert safe_int(42) == 42
+    assert safe_int("   ", 7) == 7
+    assert safe_int("abc", 9) == 9
+    assert parse_optional_int(" 15 ") == 15
+    assert parse_optional_float(None) is None
+    assert parse_optional_float(False) is None
+    assert parse_optional_float(" ") is None
+    assert parse_optional_float("3.5") == 3.5
+    assert parse_optional_float("bad") is None
+
+    assert await gather_bounded([]) == []
+
+    async def _double(x: int) -> int:
+        return x * 2
+
+    assert await gather_bounded([_double(1), _double(2), _double(3)], limit=2) == [2, 4, 6]
+
+    class PagedClient:
+        def __init__(self) -> None:
+            self.offsets: list[int | None] = []
+
+        async def list_campaigns(self, limit: int | None = None, offset: int | None = None) -> list[dict[str, object]]:
+            self.offsets.append(offset)
+            if offset == 0:
+                return [
+                    {"id": 1, "state": "active"},
+                    {"id": 1, "state": "active"},
+                    {"id": "bad"},
+                    {"id": 2, "state": "deleted"},
+                ]
+            if offset == 4:
+                return [{"id": 3, "state": "active"}]
+            return []
+
+    rows = await fetch_all_campaigns(PagedClient(), page_size=4, max_campaigns=10)  # type: ignore[arg-type]
+    assert [r["id"] for r in rows] == [1, 3]
+
+    class SinglePageClient:
+        async def list_campaigns(self, limit: int | None = None, offset: int | None = None) -> list[dict[str, object]]:
+            return [{"id": 10, "state": "active"}, {"id": 11, "state": "active"}]
+
+    limited = await fetch_all_campaigns(SinglePageClient(), page_size=2, max_campaigns=1)  # type: ignore[arg-type]
+    assert [r["id"] for r in limited] == [10]
+
+    assert apply_campaign_name_prefix("  Offer  ", "") == "Offer"
+    assert apply_campaign_name_prefix("pre_Offer", "pre_") == "pre_Offer"
+    assert apply_campaign_name_prefix("Offer", "pre_") == "pre_Offer"
+
+    summary = to_campaign_summary({"id": 7, "name": "Cmp"}, "https://kt.example")
+    assert summary.id == 7
+    assert summary.keitaro_url == "https://kt.example/admin/#!/campaigns/7"
+
+    stream_raw = {
+        "id": 55,
+        "filters": ["junk", {"name": "country", "mode": "reject", "payload": ["de", ""]}],
+        "offers": ["junk", {"offer_id": None}, {"offer_id": 18001, "share": 100}],
+    }
+    catalog = {18001: {"id": 18001, "name": "Alpha", "country": ["DE"]}}
+    info = build_stream_info(stream_raw, 7, catalog)
+    assert len(info.filters) == 1
+    assert len(info.offers) == 1 and info.offers[0].name == "Alpha"
+
+    assert extract_country_codes({"filters": "bad"}) == []
+    assert extract_country_codes(stream_raw) == ["DE"]
+    assert extract_country_codes({"filters": [{"name": "device", "payload": ["mobile"]}]}) == []
+
+    assert normalize_stream_offers({"offers": "bad"}, catalog) == []
+    assert normalize_stream_offers(stream_raw, catalog) == [
+        {"offer_id": 18001, "name": "Alpha", "share": 100, "state": "active"}
+    ]
+
+    updated_filters = build_updated_country_filters(stream_raw, ["FR"])
+    assert updated_filters == [{"name": "country", "mode": "reject", "payload": ["FR"]}]
+    assert build_updated_country_filters(stream_raw, []) == []
