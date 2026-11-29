@@ -3,19 +3,17 @@ FROM python:3.14-slim AS builder
 WORKDIR /build
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
-RUN python -m venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
+# Копируем зафиксированный uv: сборка и CI используют один и тот же lock-файл
+COPY --from=ghcr.io/astral-sh/uv:0.8.4 /uv /usr/local/bin/uv
 
-# Устанавливаем только внешние зависимости из pyproject.toml через временную заглушку пакета,
-# затем удаляем заглушку, чтобы код приложения существовал в единственном экземпляре в /app/app
-COPY pyproject.toml .
-RUN mkdir -p app && touch app/__init__.py \
-    && pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir . \
-    && pip uninstall -y keitaro-campaign-manager-backend \
-    && rm -rf app
+# Сначала только манифест и lock — слой зависимостей не пересобирается при правках кода
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
 
 FROM python:3.14-slim AS runtime
 
