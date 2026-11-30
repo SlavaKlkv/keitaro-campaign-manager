@@ -100,7 +100,7 @@ describe("CampaignCreator", () => {
         domain_id: 10,
         group_id: 20,
         traffic_source_id: 30,
-        alias: null,
+        alias: "camp1",
       }),
     );
     expect(onCreated).toHaveBeenCalledWith(
@@ -112,6 +112,43 @@ describe("CampaignCreator", () => {
         block: "start",
         behavior: "smooth",
       }),
+    );
+  });
+
+  it("подставляет алиас из названия и перестаёт после ручной правки", () => {
+    renderCreator();
+    const nameInput = screen.getByLabelText("Название");
+    const aliasInput = screen.getByLabelText("Алиас (опционально)");
+
+    fireEvent.change(nameInput, { target: { value: "test_kulikov_cmpn5" } });
+    expect((aliasInput as HTMLInputElement).value).toBe("test-kulikov-cmpn5");
+    expect(
+      screen.getByText("Подсказка из названия — можно править"),
+    ).toBeTruthy();
+
+    fireEvent.change(aliasInput, { target: { value: "custom-alias" } });
+    fireEvent.change(nameInput, { target: { value: "other_name" } });
+    expect((aliasInput as HTMLInputElement).value).toBe("custom-alias");
+    expect(
+      screen.queryByText("Подсказка из названия — можно править"),
+    ).toBeNull();
+  });
+
+  it("отправляет null, если алиас очистили вручную", async () => {
+    renderCreator();
+    fireEvent.change(screen.getByLabelText("Название"), {
+      target: { value: "camp1" },
+    });
+    fireEvent.change(screen.getByLabelText("Алиас (опционально)"), {
+      target: { value: "" },
+    });
+    fireEvent.focus(screen.getByLabelText("Оффер"));
+    fireEvent.click(await screen.findByRole("button", { name: /Offer ES/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Создать кампанию/i }));
+    await waitFor(() =>
+      expect(api.createCampaign).toHaveBeenCalledWith(
+        expect.objectContaining({ alias: null }),
+      ),
     );
   });
 });
