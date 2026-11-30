@@ -1,5 +1,25 @@
-import { ApiError } from "./errors";
+import { ApiError, humanizeValidationMsg } from "./errors";
 import { buildRuntimeHeaders, unauthorizedHandler } from "./runtime";
+
+function formatDetailMessage(detail: unknown): string | null {
+  if (typeof detail === "string") {
+    return humanizeValidationMsg(detail);
+  }
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item: { msg?: string }) =>
+        item.msg ? humanizeValidationMsg(item.msg) : JSON.stringify(item),
+      )
+      .join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    const detailObj = detail as { message?: string };
+    return detailObj.message
+      ? humanizeValidationMsg(detailObj.message)
+      : JSON.stringify(detail);
+  }
+  return null;
+}
 
 export async function rawFetch(
   url: string,
@@ -31,14 +51,9 @@ export async function rawFetch(
       if (typeof data?.request_id === "string") {
         requestId = data.request_id;
       }
-      if (typeof data?.detail === "string") {
-        message = data.detail;
-      } else if (Array.isArray(data?.detail)) {
-        message = data.detail
-          .map((item: { msg?: string }) => item.msg || JSON.stringify(item))
-          .join("; ");
-      } else if (data?.detail && typeof data.detail === "object") {
-        message = data.detail.message || JSON.stringify(data.detail);
+      const fromDetail = formatDetailMessage(data?.detail);
+      if (fromDetail) {
+        message = fromDetail;
       }
     } catch {
       /* Оставляем сообщение по умолчанию */
@@ -127,15 +142,9 @@ export async function fetchHealth(): Promise<HealthResponse> {
     };
     if (typeof data.code === "string") code = data.code;
     if (typeof data.request_id === "string") requestId = data.request_id;
-    if (typeof data.detail === "string") {
-      message = data.detail;
-    } else if (Array.isArray(data.detail)) {
-      message = data.detail
-        .map((item: { msg?: string }) => item.msg || JSON.stringify(item))
-        .join("; ");
-    } else if (data.detail && typeof data.detail === "object") {
-      const detailObj = data.detail as { message?: string };
-      message = detailObj.message || JSON.stringify(data.detail);
+    const fromDetail = formatDetailMessage(data.detail);
+    if (fromDetail) {
+      message = fromDetail;
     }
   }
   throw new ApiError(message, response.status, code, requestId);

@@ -31,7 +31,7 @@ from app.concurrency import close_lock_engines
 from app.config import get_settings
 from app.database import engine
 from app.deps import close_all_keitaro_clients
-from app.exceptions import AppError
+from app.exceptions import AppError, humanize_validation_errors
 from app.logging_config import configure_logging
 from app.monitor import health_monitor_loop, stop_background_task
 from app.profiles import current_profile_id
@@ -106,7 +106,7 @@ def create_app() -> FastAPI:
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
         req_id = _request_id_from(request)
-        errors = jsonable_encoder(exc.errors())
+        errors = jsonable_encoder(humanize_validation_errors(list(exc.errors())))
         resp = JSONResponse(
             status_code=422,
             content={
