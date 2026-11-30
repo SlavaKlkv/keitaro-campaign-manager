@@ -415,6 +415,20 @@ export function useStreamDrafts({
     }));
   };
 
+  const setAddDropdownClose = (streamId: number) => {
+    setStreamStates((prev) => {
+      const current = prev[streamId];
+      if (!current || !current.addDropdownOpen) return prev;
+      return {
+        ...prev,
+        [streamId]: {
+          ...current,
+          addDropdownOpen: false,
+        },
+      };
+    });
+  };
+
   const setAddQueryChange = (streamId: number, val: string) => {
     setStreamStates((prev) => ({
       ...prev,
@@ -496,6 +510,7 @@ export function useStreamDrafts({
     handleSaveSplitPreset,
     handleApplySplitPreset,
     setAddQueryFocus,
+    setAddDropdownClose,
     setAddQueryChange,
     setSelectOfferToAdd,
     dismissStreamFlash,
