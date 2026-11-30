@@ -330,6 +330,15 @@ export function CampaignCreator({
                 }
                 value={offerQuery}
                 onFocus={() => setDropdownOpen(true)}
+                onBlur={(e) => {
+                  if (
+                    !offerBoxRef.current?.contains(
+                      e.relatedTarget as Node | null,
+                    )
+                  ) {
+                    setDropdownOpen(false);
+                  }
+                }}
                 onChange={(e) => {
                   setOfferQuery(e.target.value);
                   setSelectedOffer(null);
