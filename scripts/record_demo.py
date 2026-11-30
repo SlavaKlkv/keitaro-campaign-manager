@@ -260,14 +260,16 @@ class Recorder:
 
 
 def cleanup_campaign(campaign_id: int) -> None:
-    """Удаляет демонстрационную кампанию из Keitaro после завершения записи."""
+    """Отключает демонстрационную кампанию после записи; удаление — в админке Keitaro."""
     req = urllib.request.Request(
-        f"{API_URL}/api/v1/campaigns/{campaign_id}",
-        method="DELETE",
+        f"{API_URL}/api/v1/campaigns/{campaign_id}/disable",
+        method="POST",
+        data=b"{}",
+        headers={"Content-Type": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            print(f"Cleanup DELETE /api/v1/campaigns/{campaign_id}: {resp.status}")
+            print(f"Cleanup DISABLE /api/v1/campaigns/{campaign_id}: {resp.status}")
     except urllib.error.HTTPError as exc:
         print(f"Cleanup warning for #{campaign_id}: HTTP {exc.code}")
 

@@ -31,11 +31,11 @@ def test_request_id_and_security_headers(demo_api_client: TestClient) -> None:
     assert resp_custom.headers.get("X-Request-ID") == "trace-abc-123"
 
 
-async def test_push_without_prior_fetch_saves_snapshots_and_delete_cleans_up(
+async def test_push_without_prior_fetch_saves_snapshots_and_stream_delete_cleans_up(
     demo_api_client: TestClient,
     db_session: AsyncSession,
 ) -> None:
-    """PUSH TO KT без предварительного GET /streams не падает на дубликатах, а DELETE чистит снимки."""
+    """PUSH TO KT без предварительного GET /streams не падает на дубликатах, а DELETE потока чистит снимки."""
     push_resp = demo_api_client.put(
         "/api/v1/campaigns/101/streams/1002/offers",
         json={
@@ -58,17 +58,6 @@ async def test_push_without_prior_fetch_saves_snapshots_and_delete_cleans_up(
         await db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.stream_id == 1002))
     ).all()
     assert snaps_after_stream_del == []
-
-    # Создаём снимок для кампании #102 и проверяем очистку при DELETE /campaigns/102
-    assert demo_api_client.get("/api/v1/campaigns/102/streams").status_code == 200
-    assert (
-        len((await db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.campaign_id == 102))).all())
-        == 2
-    )
-    assert demo_api_client.delete("/api/v1/campaigns/102").status_code == 200
-    assert (
-        await db_session.scalars(select(StreamOfferSnapshot).where(StreamOfferSnapshot.campaign_id == 102))
-    ).all() == []
 
 
 def test_bulk_create_and_clone_rollback_via_delete_on_stream_failure(api_client: TestClient) -> None:

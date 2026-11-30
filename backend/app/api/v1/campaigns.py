@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import secrets
-from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,7 +26,6 @@ from app.services.keitaro_ops import (
     find_catalog_row,
     to_campaign_summary,
 )
-from app.services.offers import delete_campaign_snapshots
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
@@ -148,25 +146,6 @@ async def get_campaign_detail(id: int, client: KeitaroClientProtocol = Depends(g
     return to_campaign_summary(campaign_raw, base_url).model_copy(
         update={"revision": (await snapshot_versions(client, [campaign_id]))[campaign_id]}
     )
-
-
-@router.delete("/{id}", status_code=status.HTTP_200_OK)
-async def delete_campaign(
-    id: int, db: AsyncSession = Depends(get_db), client: KeitaroClientProtocol = Depends(get_guarded_client)
-) -> dict[str, Any]:
-    """Удаляет кампанию в Keitaro, очищает её снимки и фиксирует событие в журнале."""
-    campaign_id = id
-    await client.delete_campaign(campaign_id)
-    await delete_campaign_snapshots(db, campaign_id)
-    await log_operation(
-        db,
-        operation="campaign.delete",
-        resource_type="campaign",
-        resource_id=campaign_id,
-        summary=f"Удалена кампания #{campaign_id}",
-        status="success",
-    )
-    return {"deleted": True, "campaign_id": campaign_id}
 
 
 async def _set_campaign_state(

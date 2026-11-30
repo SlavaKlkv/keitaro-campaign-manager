@@ -218,22 +218,6 @@ async def upsert_stream_snapshots(
             await db.rollback()
 
 
-async def delete_campaign_snapshots(db: AsyncSession, campaign_id: int, profile_id: str | None = None) -> None:
-    """Удаляет снимки потоков при удалении кампании."""
-    resolved_profile = (profile_id or get_active_profile_id()).strip() or "default"
-    try:
-        await db.execute(
-            delete(StreamOfferSnapshot).where(
-                StreamOfferSnapshot.profile_id == resolved_profile,
-                StreamOfferSnapshot.campaign_id == campaign_id,
-            )
-        )
-        await db.commit()
-    except Exception as exc:
-        logger.warning("Не удалось удалить снимки кампании #%d: %s", campaign_id, exc)
-        await db.rollback()
-
-
 async def delete_stream_snapshots(db: AsyncSession, stream_id: int, profile_id: str | None = None) -> None:
     """Удаляет снимки потока при его удалении."""
     resolved_profile = (profile_id or get_active_profile_id()).strip() or "default"

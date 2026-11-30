@@ -1,18 +1,6 @@
 """Контракты API. Публичные импорты сохраняют совместимость."""
 
 from .bulk_campaigns import (
-    BulkCampaignCleanupApplyResponse as BulkCampaignCleanupApplyResponse,
-)
-from .bulk_campaigns import (
-    BulkCampaignCleanupItem as BulkCampaignCleanupItem,
-)
-from .bulk_campaigns import (
-    BulkCampaignCleanupPreviewResponse as BulkCampaignCleanupPreviewResponse,
-)
-from .bulk_campaigns import (
-    BulkCampaignCleanupRequest as BulkCampaignCleanupRequest,
-)
-from .bulk_campaigns import (
     BulkCampaignStateItem as BulkCampaignStateItem,
 )
 from .bulk_campaigns import (
