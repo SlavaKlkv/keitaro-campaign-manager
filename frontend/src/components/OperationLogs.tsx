@@ -60,8 +60,6 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [loading, setLoading] = useState(true);
   // После первого ответа API — чтобы при refresh пустого журнала не вспыхивала таблица.
   const [hasLoaded, setHasLoaded] = useState(false);
-  // Визуальный busy с задержкой: быстрый ответ не дёргает кнопку.
-  const [busyVisible, setBusyVisible] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,7 +74,8 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   );
   const cardRef = useRef<HTMLElement | null>(null);
   const hasLoadedRef = useRef(false);
-  const busyDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Без setState на быстром refresh — иначе кнопка/фильтры перерисовываются.
+  const loadingRef = useRef(true);
 
   const hasActiveFilters = Boolean(
     search.trim() ||
@@ -111,10 +110,6 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   useEffect(
     () => () => {
       logsRequest.current += 1;
-      if (busyDelayRef.current !== null) {
-        clearTimeout(busyDelayRef.current);
-        busyDelayRef.current = null;
-      }
     },
     [],
   );
@@ -124,27 +119,14 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     setHasLoaded(true);
   };
 
-  const clearBusyDelay = () => {
-    if (busyDelayRef.current !== null) {
-      clearTimeout(busyDelayRef.current);
-      busyDelayRef.current = null;
-    }
-  };
-
   const loadLogs = useCallback(
-    async (targetPage = page) => {
+    async (targetPage = page, options?: { quiet?: boolean }) => {
       const request = ++logsRequest.current;
-      setLoading(true);
+      // quiet: повторный refresh без UI-busy (текст/disabled/opacity не меняются).
+      const quiet = options?.quiet === true && hasLoadedRef.current;
+      loadingRef.current = true;
+      if (!quiet) setLoading(true);
       setError(null);
-      clearBusyDelay();
-      // Первая загрузка — сразу; refresh — busy только если запрос затянулся.
-      if (hasLoadedRef.current) {
-        busyDelayRef.current = setTimeout(() => {
-          if (request === logsRequest.current) setBusyVisible(true);
-        }, 220);
-      } else {
-        setBusyVisible(true);
-      }
       try {
         const res = await api.listLogs(buildFilters(targetPage));
         if (request !== logsRequest.current) return;
@@ -159,9 +141,8 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         );
       } finally {
         if (request === logsRequest.current) {
-          clearBusyDelay();
-          setLoading(false);
-          setBusyVisible(false);
+          loadingRef.current = false;
+          if (!quiet) setLoading(false);
         }
       }
     },
@@ -247,14 +228,12 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           </button>
           <button
             type="button"
-            className={`btn btn-secondary${busyVisible ? " btn-soft-busy" : ""}`}
+            className="btn btn-secondary btn-stable"
             onClick={() => {
-              if (loading) return;
-              void loadLogs(page);
+              if (loadingRef.current) return;
+              void loadLogs(page, { quiet: true });
             }}
             disabled={blockFilters}
-            aria-busy={busyVisible}
-            aria-disabled={loading}
           >
             Обновить
           </button>

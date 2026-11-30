@@ -39,11 +39,9 @@
   cursor: not-allowed;
 }
 
-/* Мягкий busy без смены текста кнопки (быстрый refresh не дёргает лейбл). */
-.btn-soft-busy {
-  opacity: 0.72;
-  pointer-events: none;
-  cursor: progress;
+/* Без сдвига на :active — для кнопок, где press-transform выглядит как дёрганье. */
+.btn-stable:active:not(:disabled) {
+  transform: none;
 }
 
 .btn-primary {

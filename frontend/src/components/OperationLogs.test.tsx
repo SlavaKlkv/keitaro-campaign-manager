@@ -26,7 +26,6 @@ vi.mock("../api/client", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
-  vi.useRealTimers();
 });
 
 beforeEach(() => {
@@ -55,9 +54,7 @@ describe("OperationLogs empty refresh", () => {
     ).toBeTruthy();
   });
 
-  it("при обновлении пустого журнала не вспыхивает таблица и не меняет текст кнопки", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-
+  it("при обновлении пустого журнала не вспыхивает таблица и не меняет кнопку", async () => {
     let resolveRefresh: (value: { items: []; total: number }) => void = () => {};
     const refreshPromise = new Promise<{ items: []; total: number }>(
       (resolve) => {
@@ -74,14 +71,16 @@ describe("OperationLogs empty refresh", () => {
     expect(await screen.findByText("Журнал пуст.")).toBeTruthy();
 
     const refreshBtn = screen.getByRole("button", { name: "Обновить" });
+    const classBefore = refreshBtn.className;
     fireEvent.click(refreshBtn);
 
-    await vi.advanceTimersByTimeAsync(250);
-
-    expect(screen.getByRole("button", { name: "Обновить" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Обновить" }).className).toContain(
-      "btn-soft-busy",
+    expect(screen.getByRole("button", { name: "Обновить" }).className).toBe(
+      classBefore,
     );
+    expect(
+      (screen.getByRole("button", { name: "Обновить" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
     expect(screen.getByText("Журнал пуст.")).toBeTruthy();
     expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
@@ -89,10 +88,13 @@ describe("OperationLogs empty refresh", () => {
     resolveRefresh({ items: [], total: 0 });
 
     await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "Обновить" }).className,
-      ).not.toContain("btn-soft-busy");
+      expect(vi.mocked(api.listLogs).mock.calls.length).toBeGreaterThanOrEqual(
+        2,
+      );
     });
+    expect(screen.getByRole("button", { name: "Обновить" }).textContent).toBe(
+      "Обновить",
+    );
     expect(screen.getByText("Журнал пуст.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
