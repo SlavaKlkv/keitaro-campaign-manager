@@ -58,6 +58,8 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [total, setTotal] = useState(0);
   // true с первого кадра, чтобы «Обновить» не выглядел активным до первой загрузки.
   const [loading, setLoading] = useState(true);
+  // После первого ответа API — чтобы при refresh пустого журнала не вспыхивала таблица.
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,8 +108,10 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         if (request !== logsRequest.current) return;
         setLogs(res.items);
         setTotal(res.total);
+        setHasLoaded(true);
       } catch (err) {
         if (request !== logsRequest.current) return;
+        setHasLoaded(true);
         setError(
           err instanceof ApiError ? err.message : "Не удалось загрузить журнал",
         );
@@ -341,8 +345,10 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         />
       )}
 
-      {logs.length === 0 && !loading ? (
-        <p className="empty-state">Записей по текущим фильтрам нет.</p>
+      {logs.length === 0 ? (
+        hasLoaded ? (
+          <p className="empty-state">Записей по текущим фильтрам нет.</p>
+        ) : null
       ) : (
         <>
           <div className="table-wrap">
