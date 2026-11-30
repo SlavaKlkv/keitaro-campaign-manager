@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { syncStatusLabel } from "../../utils/statusLabels";
@@ -101,13 +102,13 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
       <div className="form-grid">
         <div className="field field-span-2">
           <label htmlFor="diff-ref-cmp">Эталонная кампания</label>
-          <select
+          <SearchableSelect
             id="diff-ref-cmp"
             value={diffRefId}
-            onChange={(e) => {
-              setDiffRefId(e.target.value);
+            onValueChange={(value) => {
+              setDiffRefId(value);
               setDiffTargetIds((prev) =>
-                prev.filter((id) => String(id) !== e.target.value),
+                prev.filter((id) => String(id) !== value),
               );
             }}
           >
@@ -116,7 +117,7 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
                 #{c.id} · {c.name}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="field field-span-2">

@@ -80,9 +80,8 @@ describe("BulkDomainSwapTab", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Предпросмотр" }));
     await screen.findByRole("button", { name: /Заменить домен/ });
-    fireEvent.change(screen.getByLabelText("Исходный домен"), {
-      target: { value: "2" },
-    });
+    fireEvent.focus(screen.getByLabelText("Исходный домен"));
+    fireEvent.click(screen.getByRole("option", { name: /#2/ }));
     expect(screen.queryByRole("button", { name: /Заменить домен/ })).toBeNull();
     expect(api.applyBulkDomainSwap).not.toHaveBeenCalled();
   });

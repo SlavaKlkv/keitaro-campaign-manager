@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { useCampaignVersions } from "./useCampaignVersions";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
@@ -109,11 +110,11 @@ export function BulkStateTab({
         >
           С ошибками Health
         </button>
-        <select
+        <SearchableSelect
           aria-label="Выбрать кампании по группе"
           value={stateGroupFilter}
-          onChange={(e) => {
-            const gid = e.target.value;
+          onValueChange={(value) => {
+            const gid = value;
             setStateGroupFilter(gid);
             if (gid) {
               setSelectedStateIds(
@@ -123,7 +124,6 @@ export function BulkStateTab({
               );
             }
           }}
-          style={{ width: "auto" }}
         >
           <option value="">По группе…</option>
           {meta?.groups.map((g) => (
@@ -131,7 +131,7 @@ export function BulkStateTab({
               {g.name}
             </option>
           ))}
-        </select>
+        </SearchableSelect>
         <button
           type="button"
           className="btn btn-secondary btn-sm"

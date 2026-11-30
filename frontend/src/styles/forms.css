@@ -307,3 +307,25 @@ select.input {
   color: var(--muted);
 }
 
+
+.searchable-select {
+  min-width: 0;
+  flex: 1;
+}
+.searchable-select > input {
+  width: 100%;
+}
+.searchable-select .autocomplete-option {
+  overflow-wrap: anywhere;
+}
+.topbar-actor {
+  overflow: visible;
+}
+.topbar-actor .searchable-select {
+  width: 0;
+}
+.topbar-actor .autocomplete-list {
+  left: 0;
+  right: auto;
+  width: min(14rem, 60vw);
+}

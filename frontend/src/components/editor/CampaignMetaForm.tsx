@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import type { MetaResponse } from "../../types";
 
 interface CampaignMetaFormProps {
@@ -50,10 +51,10 @@ export function CampaignMetaForm({
       </div>
       <div className="field">
         <label htmlFor="edit-cmp-domain">Домен</label>
-        <select
+        <SearchableSelect
           id="edit-cmp-domain"
           value={domainId}
-          onChange={(e) => onDomainIdChange(e.target.value)}
+          onValueChange={(value) => onDomainIdChange(value)}
           disabled={!meta}
         >
           {meta?.domains.map((d) => (
@@ -61,14 +62,14 @@ export function CampaignMetaForm({
               {d.name} (#{d.id})
             </option>
           ))}
-        </select>
+        </SearchableSelect>
       </div>
       <div className="field">
         <label htmlFor="edit-cmp-group">Группа</label>
-        <select
+        <SearchableSelect
           id="edit-cmp-group"
           value={groupId}
-          onChange={(e) => onGroupIdChange(e.target.value)}
+          onValueChange={(value) => onGroupIdChange(value)}
           disabled={!meta}
         >
           {meta?.groups.map((g) => (
@@ -76,14 +77,14 @@ export function CampaignMetaForm({
               {g.name} (#{g.id})
             </option>
           ))}
-        </select>
+        </SearchableSelect>
       </div>
       <div className="field">
         <label htmlFor="edit-cmp-source">Источник трафика</label>
-        <select
+        <SearchableSelect
           id="edit-cmp-source"
           value={sourceId}
-          onChange={(e) => onSourceIdChange(e.target.value)}
+          onValueChange={(value) => onSourceIdChange(value)}
           disabled={!meta}
         >
           {meta?.traffic_sources.map((s) => (
@@ -91,7 +92,7 @@ export function CampaignMetaForm({
               {s.name} (#{s.id})
             </option>
           ))}
-        </select>
+        </SearchableSelect>
       </div>
       <div className="btn-row field-span-2">
         <button
