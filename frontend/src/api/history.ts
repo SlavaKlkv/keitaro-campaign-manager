@@ -5,7 +5,8 @@ export interface LogsQueryFilters {
   limit?: number;
   offset?: number;
   operation?: string;
-  resourceId?: number;
+  /** Частичное совпадение по цифрам ID кампании/потока. */
+  resourceId?: string;
   status?: string;
   actor?: string;
   search?: string;
@@ -17,8 +18,8 @@ function buildLogsSearchParams(filters: LogsQueryFilters): URLSearchParams {
   if (filters.offset !== undefined)
     params.set("offset", String(filters.offset));
   if (filters.operation) params.set("operation", filters.operation);
-  if (filters.resourceId !== undefined) {
-    params.set("resource_id", String(filters.resourceId));
+  if (filters.resourceId) {
+    params.set("resource_id", filters.resourceId);
   }
   if (filters.status) params.set("status", filters.status);
   if (filters.actor) params.set("actor", filters.actor);
