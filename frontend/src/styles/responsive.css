@@ -31,9 +31,12 @@
     gap: 0.5rem;
   }
 
-  .topbar .nav-tabs {
+  .topbar .nav-tabs,
+  .topbar .nav-tabs.nav-tabs-scroll {
     order: 3;
     width: 100%;
+    flex-wrap: wrap;
+    overflow-x: visible;
     justify-content: flex-start;
   }
 
