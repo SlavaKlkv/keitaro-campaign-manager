@@ -90,129 +90,172 @@ Backend предоставляет **40 операций в 8 группах**. 
 оператор определяется по подтверждённому логину. Ответы содержат `X-Request-ID`
 для сопоставления с логами. Список журнала также возвращает `X-Total-Count`.
 
-## Быстрый старт (Docker Compose)
+## Окружения DEV → TEST → PROD
 
-1. Скопируйте [шаблон окружения](.env.example) в локальный файл настроек:
+| Окружение | Compose | Project name | Назначение |
+| --- | --- | --- | --- |
+| **DEV** | [`docker-compose.yml`](docker-compose.yml) + [`docker-compose.dev.yml`](docker-compose.dev.yml) | `kcm-dev` | Разработка в Docker: Compose Watch, uvicorn `--reload`, Vite HMR |
+| **TEST** | base + [`docker-compose.test.yml`](docker-compose.test.yml) | `kcm-test` | Изолированные автотесты и линтеры; контейнеры завершаются после проверок |
+| **PROD** | только [`docker-compose.yml`](docker-compose.yml) | `kcm-prod` | Production-образы: FastAPI + Nginx, без Watch/bind-mount исходников |
+
+Overrides подключаются явно через Makefile — dev-настройки не попадают в production-запуск.
+Окружения изолированы project name, сетями, volumes PostgreSQL и портами; их можно
+запускать одновременно.
+
+### Стадии Dockerfile
+
+Один Dockerfile на сервис, цель задаётся через `build.target`:
+
+| Стадия | Backend | Frontend |
+| --- | --- | --- |
+| `deps-*` / `deps` | `uv sync --frozen` (prod / +dev) | `npm ci` по lock-файлу |
+| `dev` | uvicorn `--reload`, dev-зависимости | Vite Dev Server + HMR |
+| `test` | ruff, mypy, pyright, pytest+cov | tsc, Vitest, `npm run build` |
+| `prod` | uvicorn без reload, без dev-пакетов | Nginx + собранный `dist` |
+
+### Первоначальная настройка
 
 ```bash
-cp .env.example .env
+make env-init
 ```
 
-2. Выберите режим в созданном файле настроек:
+Создаются [`.env.dev`](.env.dev.example), [`.env.test`](.env.test.example), [`.env.prod`](.env.prod.example)
+из example-файлов (существующие не перезаписываются). Секреты в Git не коммитятся.
 
-| Режим | Настройки |
+| Режим Keitaro | Настройки |
 | --- | --- |
-| Реальный трекер / тестовый стенд | `DEMO_MODE=false`, адрес `KEITARO_BASE_URL` и ключ `KEITARO_API_KEY` |
-| Встроенное демо без ключа | `DEMO_MODE=true`; операции выполняются в памяти, состояние demo-трекера сбрасывается при перезапуске backend |
+| Реальный трекер / тестовый стенд | `DEMO_MODE=false`, `KEITARO_BASE_URL`, `KEITARO_API_KEY` |
+| Встроенное демо без ключа | `DEMO_MODE=true`; состояние demo-адаптера сбрасывается при перезапуске/reload backend |
 
-Для общего тестового стенда задайте `CAMPAIGN_NAME_PREFIX=test_фамилия_`, чтобы
-отличать свои кампании от чужих.
+Для общего тестового стенда задайте `CAMPAIGN_NAME_PREFIX=test_фамилия_`.
 
-3. Запустите PostgreSQL, backend и frontend. Миграции Alembic применяются автоматически:
+### Ежедневная разработка (DEV)
+
+Python, Node и зависимости приложений на хосте не обязательны:
 
 ```bash
-docker compose up --build -d
+make dev
 ```
 
-| Сервис / поверхность | Адрес |
+| Сервис | Адрес (порты из `.env.dev`) |
 | --- | --- |
-| Веб-интерфейс (Nginx) | [localhost:5173](http://localhost:5173) |
+| Vite (HMR) | [localhost:5173](http://localhost:5173) |
 | Swagger UI | [localhost:8000/docs](http://localhost:8000/docs) |
-| Состояние API и БД | [localhost:8000/health](http://localhost:8000/health) |
+| Health | [localhost:8000/health](http://localhost:8000/health) |
+
+**Compose Watch**
+
+| Изменение | Действие |
+| --- | --- |
+| `backend/app`, `backend/tests`, `frontend/src`, `public`, `index.html` | sync → uvicorn reload / Vite HMR |
+| `alembic.ini`, `entrypoint.sh`, `vite.config.ts`, `tsconfig.json` | sync+restart |
+| `pyproject.toml`, `uv.lock`, `package.json`, `package-lock.json`, `Dockerfile` | rebuild образа сервиса |
+
+Из `sync` исключены `node_modules`, `.venv`, кеши, `dist` и подобные артефакты.
+Каталог [`backend/alembic`](backend/alembic) смонтирован bind mount’ом: миграции,
+созданные в контейнере, сразу появляются на хосте (Watch синхронизирует только host→container).
+
+| Ситуация | Команда |
+| --- | --- |
+| Смена переменных в `.env.dev` | `make dev-restart` (пересоздание без rebuild) |
+| Принудительная пересборка | `make dev-rebuild` |
+| Логи / статус / остановка | `make dev-logs` / `make dev-ps` / `make dev-down` |
+
+### Автотесты (TEST)
+
+```bash
+make test              # backend + frontend в Docker
+make test-backend      # pytest-cov, ruff, mypy, pyright + PostgreSQL
+make test-frontend     # Vitest, tsc, production build
+make lint              # только линтеры и типы
+make check             # алиас make test
+```
+
+TEST использует отдельную БД (`keitaro_manager_test`), `DEMO_MODE=true` и не пишет
+в volumes DEV/PROD. Моки Keitaro и изоляция тестов сохранены. Покрытие backend —
+`fail_under = 90` через pytest-cov.
+
+### Production и предрелизная проверка
+
+```bash
+make prod              # сборка и запуск prod-стека
+make prod-build        # только образы
+make prod-logs         # логи
+make prod-down         # остановка (volume БД сохраняется)
+make backup-db         # SQL-дамп PROD-БД в backups/
+```
+
+| Сервис | Адрес (порты из `.env.prod`, не пересекаются с DEV) |
+| --- | --- |
+| Nginx + UI | [localhost:3080](http://localhost:3080) |
+| Backend API | [localhost:8001](http://localhost:8001) |
+| Health | [localhost:8001/health](http://localhost:8001/health) |
+
+Отдельного staging нет: для ручной проверки перед релизом используйте production-образы
+с тестовыми значениями в `.env.prod` (например `DEMO_MODE=true`).
+
+### Миграции
+
+```bash
+make migrate-dev                    # alembic upgrade head в DEV
+make migration-dev MSG="описание"   # autogenerate; файл на хосте через bind mount
+make migrate-prod                   # вручную в PROD (entrypoint уже делает upgrade head)
+```
 
 ### Настройки
 
-Все предусмотренные шаблоном параметры перечислены в [`.env.example`](.env.example).
+Шаблоны: [`.env.example`](.env.example) (хост без Docker), [`.env.dev.example`](.env.dev.example),
+[`.env.test.example`](.env.test.example), [`.env.prod.example`](.env.prod.example).
 
 | Настройки | Назначение |
 | --- | --- |
-| `KEITARO_BASE_URL`, `KEITARO_API_KEY`, `DEMO_MODE` | Подключение к трекеру или встроенное демо. Суффиксы `/admin`, `/admin_api`, `/admin_api/v1` у адреса нормализуются |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Параметры PostgreSQL. В Compose строка подключения backend собирается из них автоматически |
-| `DATABASE_URL` | Подключение БД при локальном запуске backend |
-| `BACKEND_PORT`, `FRONTEND_PORT` | Порты Compose: по умолчанию 8000 и 5173 |
-| `VITE_API_BASE_URL` | Цель прокси локального Vite-сервера; в Docker frontend использует Nginx |
-| `KEITARO_CACHE_TTL_SECONDS` | TTL справочников, по умолчанию 60 секунд; `refresh=true` принудительно обновляет их |
-| `CAMPAIGN_NAME_PREFIX`, `SAFE_REDIRECT_URL`, `DEFAULT_*_ID` | Префикс имён, безопасный редирект и предпочтительные домен/группа/источник |
-| `AUTH_USERNAME`, `AUTH_PASSWORD` | Вместе включают HTTP Basic Auth для API, Swagger, ReDoc и OpenAPI; проверка состояния остаётся открытой |
-| `KEITARO_PROFILES_JSON` | Дополнительные трекеры: `id`, `name`, `base_url`, `api_key`, `demo_mode` |
-| `HEALTH_MONITOR_INTERVAL_SECONDS` | Период проверки кампаний; 0 отключает фоновую проверку |
-| `ALERT_WEBHOOK_URL`, `ALERT_TELEGRAM_BOT_TOKEN`, `ALERT_TELEGRAM_CHAT_ID` | Каналы доставки результатов проверки |
+| `KEITARO_BASE_URL`, `KEITARO_API_KEY`, `DEMO_MODE` | Трекер или встроенное демо; суффиксы `/admin`, `/admin_api`, `/admin_api/v1` нормализуются |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | PostgreSQL; в Compose `DATABASE_URL` backend собирается из них |
+| `DATABASE_URL` | Подключение БД при локальном запуске backend без Docker |
+| `BACKEND_PORT`, `FRONTEND_PORT` | Порты на хосте (DEV: 8000/5173, PROD: 8001/3080) |
+| `VITE_API_BASE_URL` | Цель прокси Vite; в DEV-Docker задаётся `http://backend:8000` |
+| `KEITARO_CACHE_TTL_SECONDS` | TTL справочников; `refresh=true` принудительно обновляет |
+| `CAMPAIGN_NAME_PREFIX`, `SAFE_REDIRECT_URL`, `DEFAULT_*_ID` | Префикс имён, редирект, предпочтительные ID |
+| `AUTH_USERNAME`, `AUTH_PASSWORD` | HTTP Basic Auth; `/health` остаётся открытым |
+| `KEITARO_PROFILES_JSON` | Дополнительные трекеры |
+| `HEALTH_MONITOR_INTERVAL_SECONDS` | Период фоновой проверки; `0` — выкл. |
+| `ALERT_WEBHOOK_URL`, `ALERT_TELEGRAM_*` | Каналы алертов |
 
-## Локальная разработка и проверки
+Полный список команд: `make help`.
 
-Требуются Python 3.14, Node.js 24 LTS и PostgreSQL. Команды ниже выполняются из
-корня репозитория. Перед запуском настройте окружение по инструкции выше.
-Локальная БД должна быть доступна по `DATABASE_URL`; Compose-вариант уже включает БД.
+## Локальная разработка без Docker
 
-Нужны [uv](https://docs.astral.sh/uv/) и Python 3.14. Зависимости backend ставятся строго по [`backend/uv.lock`](backend/uv.lock) (`--frozen` — как в Docker и CI):
+Требуются Python 3.14, Node.js 24 LTS и PostgreSQL. Из корня репозитория:
 
 ```bash
+cp .env.example .env
 (cd backend && uv sync --frozen --extra dev)
-```
-
-Применение миграций к локальной БД:
-
-```bash
 (cd backend && uv run alembic upgrade head)
-```
-
-Запуск backend:
-
-```bash
 (cd backend && uv run uvicorn app.main:app --reload --port 8000)
 ```
 
-Установка frontend по lock-файлу:
+В другом терминале:
 
 ```bash
 npm --prefix frontend ci
-```
-
-Запуск Vite в другом терминале:
-
-```bash
 npm --prefix frontend run dev
 ```
 
-Все проверки кода и тесты — ruff, mypy, pyright, TypeScript, pytest и Vitest:
+Проверки на хосте (если установлены локальные зависимости):
 
 ```bash
-make check
+cd backend && .venv/bin/ruff check app tests alembic ../scripts
+cd backend && .venv/bin/ruff format --check app tests alembic ../scripts
+backend/.venv/bin/mypy backend/app backend/tests backend/alembic scripts
+backend/.venv/bin/pyright
+cd backend && .venv/bin/pytest
+cd frontend && npx tsc --noEmit && npm test
 ```
 
-Production-сборка frontend с проверкой типов:
-
-```bash
-npm --prefix frontend run build
-```
-
-Backend-тесты используют подменённый клиент Keitaro и изолированную SQLite БД,
-не изменяя живой трекер. Конкурентные интеграционные тесты запускаются с
-`TEST_DATABASE_URL` на PostgreSQL (в CI — автоматически); каждый тест создаёт
-и удаляет отдельную схему. Frontend-тесты проверяют доли, HTTP-клиент и поведение
-компонентов/hooks. Production использует PostgreSQL и миграции Alembic.
-
-### Миграции и эксплуатация
-
-Создание миграции после изменения ORM-моделей:
-
-```bash
-(cd backend && uv run alembic revision --autogenerate -m "описание изменений")
-```
-
-Повторное применение миграций внутри работающего Compose-стека:
-
-```bash
-make migrate
-```
-
-Другие команды запуска, пересборки, логов и резервного копирования перечислены
-в [Makefile](Makefile). Остановка стека сохраняет PostgreSQL volume:
-
-```bash
-docker compose down
-```
-
+Backend-тесты используют подменённый клиент Keitaro и SQLite; конкурентные
+интеграционные тесты — `TEST_DATABASE_URL` на PostgreSQL (в Docker TEST и CI).
+Frontend-тесты проверяют доли, HTTP-клиент и компоненты. Production использует
+PostgreSQL и миграции Alembic.
 ## Одновременное редактирование и async
 
 Весь runtime-доступ к БД использует SQLAlchemy `AsyncEngine` / `AsyncSession`
@@ -285,8 +328,12 @@ keitaro-campaign-manager/
 │   ├── nginx.conf
 │   └── package.json
 ├── scripts/record_demo.py       # Скрипт записи демо-ролика через Playwright
-├── .env.example
-└── docker-compose.yml
+├── .env.example                 # Хост без Docker
+├── .env.dev.example / .env.test.example / .env.prod.example
+├── docker-compose.yml           # PROD (base)
+├── docker-compose.dev.yml       # Override DEV (Watch, HMR)
+├── docker-compose.test.yml      # Override TEST
+└── Makefile                     # make dev | test | prod | …
 ```
 
 ## Границы модулей
