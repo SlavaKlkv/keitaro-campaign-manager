@@ -53,3 +53,41 @@ it("поздний ответ предыдущей кампании не зам�
   expect(result.current.streamsData?.campaign.id).toBe(2);
   expect(init).toHaveBeenCalledTimes(1);
 });
+
+it("смена identity init/fetch не сбрасывает success при том же campaignId", async () => {
+  vi.mocked(api.getCampaignStreams).mockResolvedValue({
+    campaign: { id: 1, name: "A", keitaro_url: null },
+    streams: [],
+  });
+  let init = vi.fn();
+  const { result, rerender } = renderHook(
+    ({ initFn }) =>
+      useCampaignWorkspace({
+        initialCampaignId: 1,
+        initStreamStatesFromData: initFn,
+        confirm: async () => true,
+      }),
+    { initialProps: { initFn: init } },
+  );
+  await waitFor(() => expect(api.getCampaignStreams).toHaveBeenCalled());
+
+  await act(async () => {
+    result.current.setCampaignActionSuccess("Поток #3 обновлён");
+  });
+  expect(result.current.campaignActionSuccess).toBe("Поток #3 обновлён");
+
+  init = vi.fn();
+  rerender({ initFn: init });
+  await waitFor(() =>
+    expect(vi.mocked(api.getCampaignStreams).mock.calls.length).toBeGreaterThan(
+      1,
+    ),
+  );
+
+  expect(result.current.campaignActionSuccess).toBe("Поток #3 обновлён");
+  // preserveDrafts=true: init вызывается со вторым аргументом true
+  expect(init).toHaveBeenCalledWith(
+    expect.objectContaining({ campaign: expect.objectContaining({ id: 1 }) }),
+    true,
+  );
+});

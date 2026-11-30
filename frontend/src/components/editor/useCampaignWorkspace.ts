@@ -144,15 +144,29 @@ export function useCampaignWorkspace({
     onWrittenRevision,
   });
 
+  // Жёсткий сброс UI/flash — только при смене campaignId. Иначе смена identity
+  // fetchStreamsFromKt (HMR / новый init-колбэк) обнуляла success сразу после
+  // «Сохранить поток» + refetch ≈ за ~1 с вместо FlashAlert success → 5 с.
+  // Fetch при том же id оставляем (Strict Mode / смена колбэка), но с preserveDrafts.
+  const loadedCampaignIdRef = useRef<number | null>(null);
+  const setEditingStreamIdRef = useRef(streamActions.setEditingStreamId);
+  setEditingStreamIdRef.current = streamActions.setEditingStreamId;
+
   useEffect(() => {
-    if (selectedCampaignId !== null) {
+    if (selectedCampaignId === null) {
+      loadedCampaignIdRef.current = null;
+      return;
+    }
+    const campaignChanged = loadedCampaignIdRef.current !== selectedCampaignId;
+    if (campaignChanged) {
+      loadedCampaignIdRef.current = selectedCampaignId;
       setStreamsData(null);
       setEditCampaignOpen(false);
-      streamActions.setEditingStreamId(null);
+      setEditingStreamIdRef.current(null);
       setCampaignActionError(null);
       setCampaignActionSuccess(null);
-      void fetchStreamsFromKt(selectedCampaignId, false);
     }
+    void fetchStreamsFromKt(selectedCampaignId, !campaignChanged);
   }, [selectedCampaignId, fetchStreamsFromKt]);
 
   useEffect(() => {

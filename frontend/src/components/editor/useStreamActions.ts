@@ -104,8 +104,10 @@ export function useStreamActions({
       );
       onWrittenRevision?.(saved.campaign_revision, revision);
       setEditingStreamId(null);
+      // Success после refetch: баннер появляется, когда поток уже вернулся в UI,
+      // и не сгорает вместе с промежуточным сбросом state на время загрузки.
+      await fetchStreamsFromKt(selectedCampaignId);
       setCampaignActionSuccess(`Поток #${stream.id} обновлён`);
-      void fetchStreamsFromKt(selectedCampaignId);
     } catch (err) {
       setCampaignActionError(
         err instanceof Error ? err.message : "Не удалось обновить поток",

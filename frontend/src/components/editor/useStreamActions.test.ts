@@ -94,7 +94,10 @@ describe("useStreamActions", () => {
         "rev-1",
       ),
     );
-    expect(setCampaignActionSuccess).toHaveBeenCalledWith("Поток #3 обновлён");
     expect(fetchStreamsFromKt).toHaveBeenCalledWith(1);
+    expect(setCampaignActionSuccess).toHaveBeenCalledWith("Поток #3 обновлён");
+    const successOrder = setCampaignActionSuccess.mock.invocationCallOrder[0];
+    const fetchOrder = fetchStreamsFromKt.mock.invocationCallOrder[0];
+    expect(fetchOrder).toBeLessThan(successOrder);
   });
 });
