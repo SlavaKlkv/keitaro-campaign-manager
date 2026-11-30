@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { CampaignTemplateItem } from "../../types";
@@ -91,10 +92,10 @@ export function CampaignTemplates({ payload, onApply, onError }: Props) {
       <div className="field">
         <label htmlFor="cmp-template-select">Шаблон кампании</label>
         <div className="btn-row">
-          <select
+          <SearchableSelect
             id="cmp-template-select"
             value={selectedTemplateId}
-            onChange={(e) => handleApplyTemplate(e.target.value)}
+            onValueChange={(value) => handleApplyTemplate(value)}
             disabled={templateBusy}
           >
             <option value="">
@@ -107,7 +108,7 @@ export function CampaignTemplates({ payload, onApply, onError }: Props) {
                 {t.name}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
           {selectedTemplateId && (
             <button
               type="button"

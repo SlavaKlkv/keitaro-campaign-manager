@@ -1,3 +1,4 @@
+import { SearchableSelect } from "./components/Autocomplete";
 import {
   useCallback,
   useEffect,
@@ -261,16 +262,16 @@ export function App() {
 
         <div className="topbar-right">
           {profiles.length > 1 && (
-            <select
+            <SearchableSelect
               className="topbar-select"
               aria-label="Профиль трекера Keitaro"
               title="Выбор активного инстанса Keitaro"
               value={activeProfile || profiles[0]?.id || "default"}
               disabled={editorDirty || metaLoading}
-              onChange={(e) => {
+              onValueChange={(value) => {
                 setMeta(null);
                 setPendingRollback(null);
-                const nextProfile = e.target.value;
+                const nextProfile = value;
                 setActiveProfile(nextProfile);
                 setStoredProfile(nextProfile);
                 setSelectedCampaignId(null);
@@ -282,7 +283,7 @@ export function App() {
                   {p.name}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           )}
           {ACTOR_TABS.includes(tab) && (
             <ActorField

@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { FlashAlert } from "../FlashAlert";
@@ -109,10 +110,10 @@ export function BulkOfferReplaceTab({
       <div className="form-grid-3">
         <div className="field">
           <label htmlFor="replace-src">Заменяемый оффер</label>
-          <select
+          <SearchableSelect
             id="replace-src"
             value={sourceOfferId}
-            onChange={(e) => onSourceOfferIdChange(e.target.value)}
+            onValueChange={(value) => onSourceOfferIdChange(value)}
             disabled={!meta}
           >
             {meta?.offers.map((o) => (
@@ -120,7 +121,7 @@ export function BulkOfferReplaceTab({
                 #{o.id} · {o.name}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="field">
@@ -139,10 +140,10 @@ export function BulkOfferReplaceTab({
 
         <div className="field">
           <label htmlFor="replace-dst">Целевой оффер</label>
-          <select
+          <SearchableSelect
             id="replace-dst"
             value={targetOfferId}
-            onChange={(e) => setTargetOfferId(e.target.value)}
+            onValueChange={(value) => setTargetOfferId(value)}
             disabled={!meta || replaceMode === "disable"}
           >
             {meta?.offers.map((o) => (
@@ -150,7 +151,7 @@ export function BulkOfferReplaceTab({
                 #{o.id} · {o.name}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
       </div>
 
