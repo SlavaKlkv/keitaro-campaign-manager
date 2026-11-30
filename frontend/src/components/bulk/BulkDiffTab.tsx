@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import { syncStatusLabel } from "../../utils/statusLabels";
 import { FlashAlert } from "../FlashAlert";
 import type {
   CampaignDiffAlignResponse,
@@ -209,7 +210,7 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
                     t.in_sync ? "status-success" : "status-warning"
                   }`}
                 >
-                  {t.in_sync ? "Совпадает" : "Есть расхождения"}
+                  {syncStatusLabel(t.in_sync)}
                 </span>
               </div>
               <ul className="diff-list" style={{ marginTop: "0.5rem" }}>

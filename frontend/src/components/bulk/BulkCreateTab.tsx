@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { api } from "../../api/client";
+import { operationStatusLabel } from "../../utils/statusLabels";
 import { FlashAlert } from "../FlashAlert";
 import type {
   BulkCampaignCreateItem,
@@ -301,11 +302,7 @@ export function BulkCreateTab({
                             : "status-danger"
                         }`}
                       >
-                        {r.status === "success"
-                          ? "успех"
-                          : r.status === "error"
-                            ? "ошибка"
-                            : r.status}
+                        {operationStatusLabel(r.status)}
                       </span>
                     </td>
                     <td>

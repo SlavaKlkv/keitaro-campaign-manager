@@ -5,6 +5,10 @@ import type {
   MetaResponse,
   PendingRollback,
 } from "../types";
+import {
+  entityStateLabel,
+  healthStatusLabel,
+} from "../utils/statusLabels";
 import { CampaignMetaForm } from "./editor/CampaignMetaForm";
 import { StreamCard } from "./editor/StreamCard";
 import { useCampaignWorkspace } from "./editor/useCampaignWorkspace";
@@ -156,9 +160,7 @@ export function CampaignEditor({
                       : "status-success"
                   }`}
                 >
-                  {streamsData.campaign.state === "disabled"
-                    ? "Paused"
-                    : "Active"}
+                  {entityStateLabel(streamsData.campaign.state)}
                 </span>
                 <button
                   type="button"
@@ -239,7 +241,8 @@ export function CampaignEditor({
               )}
               {filteredCampaigns.map((c) => {
                 const h = campaignsHealth[String(c.id)];
-                const statePrefix = c.state === "disabled" ? "[PAUSED] " : "";
+                const statePrefix =
+                  c.state === "disabled" ? "[disabled] " : "";
                 const prefix =
                   h?.status === "error"
                     ? "[!] "
@@ -292,9 +295,10 @@ export function CampaignEditor({
                 }`}
               >
                 Health:{" "}
-                {activeHealth.status === "ok"
-                  ? "OK"
-                  : `${activeHealth.issues.length} пробл.`}
+                {healthStatusLabel(
+                  activeHealth.status,
+                  activeHealth.issues.length,
+                )}
               </span>
             )}
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { MetaResponse, OfferUsageResponse } from "../../types";
+import { entityStateLabel } from "../../utils/statusLabels";
 import { FlashAlert } from "../FlashAlert";
 
 interface BulkOfferInspectorTabProps {
@@ -149,7 +150,7 @@ export function BulkOfferInspectorTab({
                               : "status-warning"
                           }`}
                         >
-                          {u.offer_state}
+                          {entityStateLabel(u.offer_state)}
                         </span>
                       </td>
                       <td>
