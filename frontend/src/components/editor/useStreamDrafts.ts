@@ -241,8 +241,12 @@ export function useStreamDrafts({
     offerId: number,
     raw: string,
   ) => {
+    // Убираем ведущие нули («09» → «9»), иначе в type=number они залипали в DOM.
+    const normalized = raw.replace(/^0+(?=\d)/, "");
     const parsed =
-      raw === "" ? 0 : Math.max(0, Math.min(100, Math.trunc(Number(raw))));
+      normalized === ""
+        ? 0
+        : Math.max(0, Math.min(100, Math.trunc(Number(normalized))));
     const nextShare = Number.isNaN(parsed) ? 0 : parsed;
     updateStreamDraft(streamId, (draft) => ({
       offers: draft.map((o) =>

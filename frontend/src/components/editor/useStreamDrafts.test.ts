@@ -183,6 +183,14 @@ describe("сохранность черновиков", () => {
     ]);
     expect(result.current.anyDirty).toBe(false);
   });
+  it("ввод поверх нуля нормализует ведущие нули («09» → 9)", () => {
+    const { result } = setup();
+    act(() => result.current.handleShareChange(1, 10, "0"));
+    act(() => result.current.handleShareChange(1, 10, "09"));
+    expect(result.current.streamStates[1].draft.map((o) => o.share)).toEqual([
+      9, 91,
+    ]);
+  });
   it("закрывает выпадающий список добавления оффера", () => {
     const { result } = setup();
     act(() => result.current.setAddQueryFocus(1));
