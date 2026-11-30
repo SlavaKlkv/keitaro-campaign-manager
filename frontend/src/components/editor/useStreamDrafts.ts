@@ -441,7 +441,7 @@ export function useStreamDrafts({
 
   const dismissStreamFlash = (
     streamId: number,
-    field: "pushSuccess" | "pushError" | "rollbackNotice",
+    field: "pushSuccess" | "pushError" | "rollbackNotice" | "validationError",
   ) => {
     setStreamStates((prev) => {
       const current = prev[streamId];

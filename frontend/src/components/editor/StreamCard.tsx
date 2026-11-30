@@ -47,7 +47,7 @@ interface StreamCardProps {
   onSaveSplitPreset: (stream: StreamInfo) => void;
   onDismissFlash: (
     streamId: number,
-    field: "pushSuccess" | "pushError" | "rollbackNotice",
+    field: "pushSuccess" | "pushError" | "rollbackNotice" | "validationError",
   ) => void;
 }
 
@@ -304,9 +304,12 @@ export function StreamCard({
             />
           )}
           {st.validationError && (
-            <div className="alert alert-danger" role="alert">
-              <span className="alert-message">{st.validationError}</span>
-            </div>
+            <FlashAlert
+              variant="danger"
+              message={st.validationError}
+              dismissKey={st.validationError}
+              onDismiss={() => onDismissFlash(stream.id, "validationError")}
+            />
           )}
           {st.pushError && (
             <FlashAlert
