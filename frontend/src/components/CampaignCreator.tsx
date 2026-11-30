@@ -312,7 +312,7 @@ export function CampaignCreator({
               }}
             />
             {!aliasTouched && alias && (
-              <span className="muted-copy">Подсказка из названия — можно править</span>
+              <span className="muted-copy">Сгенерировано по названию — можно править</span>
             )}
           </div>
 
@@ -330,15 +330,6 @@ export function CampaignCreator({
                 }
                 value={offerQuery}
                 onFocus={() => setDropdownOpen(true)}
-                onBlur={(e) => {
-                  if (
-                    !offerBoxRef.current?.contains(
-                      e.relatedTarget as Node | null,
-                    )
-                  ) {
-                    setDropdownOpen(false);
-                  }
-                }}
                 onChange={(e) => {
                   setOfferQuery(e.target.value);
                   setSelectedOffer(null);
