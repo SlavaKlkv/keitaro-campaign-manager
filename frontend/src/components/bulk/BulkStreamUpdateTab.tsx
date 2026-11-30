@@ -40,8 +40,20 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
   ]);
   const streamUpdPreview = previewKey === requestKey ? rawPreview : null;
 
+  const addCountries = parseGeos(streamUpdAddGeos);
+  const removeCountries = parseGeos(streamUpdRemoveGeos);
+  const overlappingGeos = addCountries.filter((code) =>
+    removeCountries.includes(code),
+  );
+  const hasOps =
+    Boolean(streamUpdUrl.trim()) ||
+    addCountries.length > 0 ||
+    removeCountries.length > 0;
+  const canPreview =
+    !streamUpdBusy && streamUpdIds.length > 0 && hasOps;
+
   const handlePreviewStreamUpdate = async () => {
-    if (streamUpdIds.length === 0) return;
+    if (streamUpdIds.length === 0 || !hasOps) return;
     setStreamUpdBusy(true);
     setStreamUpdError(null);
     setStreamUpdPreview(null);
@@ -50,8 +62,8 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
       const res = await api.previewBulkStreamUpdate({
         campaign_ids: streamUpdIds,
         redirect_url: streamUpdUrl.trim() || null,
-        add_countries: parseGeos(streamUpdAddGeos),
-        remove_countries: parseGeos(streamUpdRemoveGeos),
+        add_countries: addCountries,
+        remove_countries: removeCountries,
       });
       setStreamUpdPreview(res);
       setPreviewKey(requestKey);
@@ -65,21 +77,24 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
   };
 
   const handleApplyStreamUpdate = async () => {
-    if (!streamUpdPreview) return;
+    if (!streamUpdPreview || streamUpdPreview.affected_streams.length === 0) {
+      return;
+    }
     if (streamUpdIds.length === 0) return;
     setStreamUpdBusy(true);
     setStreamUpdError(null);
     setStreamUpdResult(null);
     try {
       const res = await api.applyBulkStreamUpdate({
-        expected_versions: streamUpdPreview?.versions,
+        expected_versions: streamUpdPreview.versions,
         campaign_ids: streamUpdIds,
         redirect_url: streamUpdUrl.trim() || null,
-        add_countries: parseGeos(streamUpdAddGeos),
-        remove_countries: parseGeos(streamUpdRemoveGeos),
+        add_countries: addCountries,
+        remove_countries: removeCountries,
       });
       setStreamUpdResult(res);
       setStreamUpdPreview(null);
+      setPreviewKey(null);
     } catch (err) {
       setStreamUpdError(
         err instanceof Error
@@ -176,23 +191,39 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
         </div>
       </div>
 
+      {overlappingGeos.length > 0 && (
+        <div
+          className="alert alert-warning"
+          role="status"
+          style={{ marginTop: "0.875rem" }}
+        >
+          <span className="alert-message">
+            Страны одновременно в «добавить» и «удалить» взаимно отменяются:{" "}
+            {overlappingGeos.join(", ")}. Уберите дубли, иначе итогового
+            изменения по ним не будет.
+          </span>
+        </div>
+      )}
+
       <div className="btn-row" style={{ marginTop: "1rem" }}>
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={streamUpdBusy || streamUpdIds.length === 0}
+          disabled={!canPreview}
           onClick={() => void handlePreviewStreamUpdate()}
         >
           {streamUpdBusy ? "Загрузка…" : "Предпросмотр"}
         </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={streamUpdBusy || streamUpdIds.length === 0}
-          onClick={() => void handleApplyStreamUpdate()}
-        >
-          Применить изменения
-        </button>
+        {streamUpdPreview && streamUpdPreview.affected_streams.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={streamUpdBusy}
+            onClick={() => void handleApplyStreamUpdate()}
+          >
+            Применить изменения ({streamUpdPreview.affected_streams.length} пот.)
+          </button>
+        )}
       </div>
 
       {streamUpdError && (
@@ -208,7 +239,12 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
         <div className="stack" style={{ marginTop: "1rem" }}>
           {streamUpdPreview.affected_streams.length === 0 ? (
             <p className="muted-copy">
-              Подходящих потоков для изменения не найдено.
+              Нет потоков с итоговым изменением: у выбранных кампаний GEO/URL уже
+              совпадают с запросом
+              {overlappingGeos.length > 0
+                ? ` (учтена взаимная отмена: ${overlappingGeos.join(", ")})`
+                : ""}
+              .
             </p>
           ) : (
             <div className="table-wrap">
