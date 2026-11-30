@@ -57,18 +57,66 @@ export function StreamOfferTable({
                 </td>
                 <td>
                   <div className="share-cell">
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      disabled={offer.removed || pushing}
-                      aria-label={`Доля для оффера ${offer.name}`}
-                      className="share-input"
-                      value={offer.share}
-                      onChange={(e) =>
-                        onShareChange(streamId, offer.offer_id, e.target.value)
-                      }
-                    />
+                    <div className="share-control">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        disabled={offer.removed || pushing}
+                        aria-label={`Доля для оффера ${offer.name}`}
+                        className="share-input"
+                        value={offer.share}
+                        onChange={(e) =>
+                          onShareChange(
+                            streamId,
+                            offer.offer_id,
+                            e.target.value,
+                          )
+                        }
+                      />
+                      <div className="share-steppers">
+                        <button
+                          type="button"
+                          className="share-step"
+                          disabled={
+                            offer.removed || pushing || offer.share >= 100
+                          }
+                          aria-label={`Увеличить долю ${offer.name}`}
+                          tabIndex={-1}
+                          onClick={() =>
+                            onShareChange(
+                              streamId,
+                              offer.offer_id,
+                              String(Math.min(100, offer.share + 1)),
+                            )
+                          }
+                        >
+                          <svg viewBox="0 0 12 8" aria-hidden="true">
+                            <path d="M1 6.5 6 1.5l5 5" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          className="share-step"
+                          disabled={
+                            offer.removed || pushing || offer.share <= 0
+                          }
+                          aria-label={`Уменьшить долю ${offer.name}`}
+                          tabIndex={-1}
+                          onClick={() =>
+                            onShareChange(
+                              streamId,
+                              offer.offer_id,
+                              String(Math.max(0, offer.share - 1)),
+                            )
+                          }
+                        >
+                          <svg viewBox="0 0 12 8" aria-hidden="true">
+                            <path d="M1 1.5 6 6.5l5-5" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
                     <span className="muted-copy">%</span>
                     <button
                       type="button"
