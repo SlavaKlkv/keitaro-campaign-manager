@@ -6,7 +6,6 @@ import type {
   PendingRollback,
 } from "../types";
 import { CampaignMetaForm } from "./editor/CampaignMetaForm";
-import { NewStreamForm } from "./editor/NewStreamForm";
 import { StreamCard } from "./editor/StreamCard";
 import { useCampaignWorkspace } from "./editor/useCampaignWorkspace";
 import { useStreamDrafts } from "./editor/useStreamDrafts";
@@ -52,7 +51,6 @@ export function CampaignEditor({
   );
 
   const workspace = useCampaignWorkspace({
-    meta,
     initialCampaignId,
     initStreamStatesFromData,
     onWrittenRevision,
@@ -102,19 +100,6 @@ export function CampaignEditor({
     setEditCmpGroupId,
     editCmpSourceId,
     setEditCmpSourceId,
-    addStreamOpen,
-    setAddStreamOpen,
-    newStreamType,
-    setNewStreamType,
-    newStreamName,
-    setNewStreamName,
-    newStreamGeos,
-    setNewStreamGeos,
-    newStreamRedirectUrl,
-    setNewStreamRedirectUrl,
-    newStreamOfferId,
-    setNewStreamOfferId,
-    newStreamBusy,
     editingStreamId,
     setEditingStreamId,
     editStreamName,
@@ -156,9 +141,9 @@ export function CampaignEditor({
             <p className="eyebrow">Редактор</p>
             <h1 className="page-title">Потоки и офферы</h1>
             <p className="muted-copy">
-              Изменяйте состав и доли офферов в черновике с мгновенным
-              пересчётом до 100% и отправляйте изменения через{" "}
-              <code>PUSH TO KT</code>.
+              Меняйте состав и доли офферов в черновике с пересчётом до 100% и
+              отправляйте через <code>PUSH TO KT</code>. Создание и удаление
+              потоков, а также удаление кампании — в админке Keitaro.
             </p>
           </div>
           <div className="btn-row">
@@ -192,21 +177,6 @@ export function CampaignEditor({
                   onClick={() => setEditCampaignOpen((v) => !v)}
                 >
                   {editCampaignOpen ? "Скрыть параметры" : "Параметры"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setAddStreamOpen((v) => !v)}
-                >
-                  + Поток
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={campaignBusy || anyPushing}
-                  onClick={() => void workspace.handleDeleteCampaign()}
-                >
-                  Удалить кампанию
                 </button>
               </>
             )}
@@ -398,34 +368,14 @@ export function CampaignEditor({
           />
         )}
 
-        {addStreamOpen && streamsData?.campaign && (
-          <NewStreamForm
-            meta={meta}
-            streamType={newStreamType}
-            name={newStreamName}
-            geos={newStreamGeos}
-            redirectUrl={newStreamRedirectUrl}
-            offerId={newStreamOfferId}
-            busy={newStreamBusy}
-            onTypeChange={(val) => {
-              setNewStreamType(val);
-              setNewStreamName(
-                val === "geo_redirect" ? "Geo DE" : "Доп. офферы",
-              );
-            }}
-            onNameChange={setNewStreamName}
-            onGeosChange={setNewStreamGeos}
-            onRedirectUrlChange={setNewStreamRedirectUrl}
-            onOfferIdChange={setNewStreamOfferId}
-            onCreate={() => void workspace.handleCreateStream()}
-            onCancel={() => setAddStreamOpen(false)}
-          />
-        )}
       </section>
 
       {streamsData && streamsData.streams.length === 0 && !streamsLoading && (
         <section className="card">
-          <p className="muted-copy">У выбранной кампании пока нет потоков.</p>
+          <p className="muted-copy">
+            У выбранной кампании пока нет потоков. Добавьте их в админке Keitaro
+            или создайте кампанию через шаблон KT Studio.
+          </p>
         </section>
       )}
 
@@ -456,7 +406,6 @@ export function CampaignEditor({
           onEditStreamGeosChange={setEditStreamGeos}
           onEditStreamRedirectUrlChange={setEditStreamRedirectUrl}
           onSaveStreamEdit={(s) => void workspace.handleSaveStreamEdit(s)}
-          onDeleteStream={(s) => void workspace.handleDeleteStream(s)}
           onPushToKt={(sid) => void drafts.handlePushToKt(sid)}
           onCancelDraft={drafts.handleCancelDraft}
           onShareChange={drafts.handleShareChange}

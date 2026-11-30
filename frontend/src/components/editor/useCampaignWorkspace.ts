@@ -6,14 +6,12 @@ import type {
   CampaignHealthSummary,
   CampaignStreamsResponse,
   CampaignSummary,
-  MetaResponse,
 } from "../../types";
 interface UseCampaignWorkspaceParams {
   onWrittenRevision?: (
     revision?: string | null,
     previousRevision?: string | null,
   ) => void;
-  meta: MetaResponse | null;
   initialCampaignId: number | null;
   initStreamStatesFromData: (
     data: CampaignStreamsResponse,
@@ -22,10 +20,9 @@ interface UseCampaignWorkspaceParams {
   confirm: (options: ConfirmOptions) => Promise<boolean>;
 }
 
-/** Список кампаний, выбор, загрузка потоков и CRUD-действия кампании/потоков. */
+/** Список кампаний, выбор, загрузка потоков и операционные действия (без delete кампании). */
 export function useCampaignWorkspace({
   onWrittenRevision,
-  meta,
   initialCampaignId,
   initStreamStatesFromData,
   confirm,
@@ -138,7 +135,6 @@ export function useCampaignWorkspace({
   );
 
   const streamActions = useStreamActions({
-    meta,
     selectedCampaignId,
     setStreamsData,
     fetchStreamsFromKt,
@@ -146,7 +142,6 @@ export function useCampaignWorkspace({
     setCampaignActionSuccess,
     revision: streamsData?.revision,
     onWrittenRevision,
-    confirm,
   });
 
   useEffect(() => {
@@ -303,41 +298,6 @@ export function useCampaignWorkspace({
     }
   };
 
-  const handleDeleteCampaign = async () => {
-    if (!streamsData?.campaign) return;
-    const cmp = streamsData.campaign;
-    const ok = await confirm({
-      title: "Удалить кампанию?",
-      message: `Удалить кампанию #${cmp.id} «${cmp.name}» вместе со всеми потоками? Архива нет.`,
-      confirmLabel: "Удалить",
-      variant: "danger",
-    });
-    if (!ok) {
-      return;
-    }
-    setCampaignBusy(true);
-    setCampaignActionError(null);
-    setCampaignActionSuccess(null);
-    try {
-      await api.deleteCampaign(cmp.id, streamsData.revision);
-      const remaining = campaigns.filter((c) => c.id !== cmp.id);
-      setCampaigns(remaining);
-      const nextId = remaining[0]?.id ?? null;
-      setSelectedCampaignId(nextId);
-      if (nextId === null) {
-        setStreamsData(null);
-      }
-      setEditCampaignOpen(false);
-      setCampaignActionSuccess(`Кампания #${cmp.id} удалена`);
-    } catch (err) {
-      setCampaignActionError(
-        err instanceof Error ? err.message : "Не удалось удалить кампанию",
-      );
-    } finally {
-      setCampaignBusy(false);
-    }
-  };
-
   const confirmSelectCampaign = async (
     nextId: number | null,
     anyDirty: boolean,
@@ -410,7 +370,6 @@ export function useCampaignWorkspace({
     handleMoveStream,
     handleToggleCampaignState,
     handleSaveCampaignMeta,
-    handleDeleteCampaign,
     confirmSelectCampaign,
     confirmFetchStreams,
     activeHealth: streamsData?.health,

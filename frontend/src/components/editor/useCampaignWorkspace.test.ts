@@ -34,7 +34,6 @@ it("поздний ответ предыдущей кампании не зам�
   const init = vi.fn();
   const { result } = renderHook(() =>
     useCampaignWorkspace({
-      meta: null,
       initialCampaignId: 1,
       initStreamStatesFromData: init,
       confirm: async () => true,
