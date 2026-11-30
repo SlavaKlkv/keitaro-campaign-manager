@@ -47,12 +47,14 @@ export function StreamOfferTable({
                   <div className="offer-cell">
                     <span className="mono-id">#{offer.offer_id}</span>
                     <span>{offer.name}</span>
-                    {offer.removed && <span className="tag">(removed)</span>}
-                    {offer.removed && offer.removedExternally && (
-                      <span className="status-badge status-warning">
-                        removed in KT
-                      </span>
-                    )}
+                    {offer.removed &&
+                      (offer.removedExternally ? (
+                        <span className="status-badge status-warning">
+                          removed in KT
+                        </span>
+                      ) : (
+                        <span className="tag">(removed)</span>
+                      ))}
                   </div>
                 </td>
                 <td>
