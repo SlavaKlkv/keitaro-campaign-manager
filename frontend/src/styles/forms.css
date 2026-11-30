@@ -333,7 +333,7 @@ select.input {
   font-size: 0.8125rem;
 }
 .topbar-actor .searchable-select::after {
-  content: attr(data-input-value);
+  content: "Имя оператора";
   grid-area: 1 / 1;
   padding: 0 0.625rem;
   font: inherit;

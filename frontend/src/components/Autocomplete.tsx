@@ -53,10 +53,7 @@ export function Autocomplete({
     setActive(-1);
   };
   return (
-    <div
-      className="autocomplete searchable-select"
-      data-input-value={displayed || inputProps.placeholder}
-    >
+    <div className="autocomplete searchable-select">
       <input
         {...inputProps}
         placeholder={
