@@ -9,6 +9,20 @@ html {
   overflow-x: clip;
 }
 
+/* Desktop: комфортный дефолт ≈ Chrome Zoom 125% (на крупных дисплеях 100% мелко).
+   На mobile не трогаем — zoom сжимает layout viewport и даёт горизонтальный скролл. */
+@media (min-width: 768px) {
+  html {
+    zoom: 1.25;
+  }
+
+  @supports not (zoom: 1) {
+    html {
+      font-size: 125%;
+    }
+  }
+}
+
 html,
 body {
   margin: 0;
