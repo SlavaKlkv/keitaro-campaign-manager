@@ -146,8 +146,7 @@ export function CampaignEditor({
             <h1 className="page-title">Потоки и офферы</h1>
             <p className="muted-copy">
               Меняйте состав и доли офферов в черновике с пересчётом до 100% и
-              отправляйте через <code>PUSH TO KT</code>. Создание и удаление
-              потоков, а также удаление кампании — в админке Keitaro.
+              отправляйте через <code>PUSH TO KT</code>.
             </p>
           </div>
           <div className="btn-row">
