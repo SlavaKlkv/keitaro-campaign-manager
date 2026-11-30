@@ -79,15 +79,22 @@ export function useStreamDrafts({
           }
           const prevOffers = previous?.draft ?? [];
           const offers = toDraftOffers(stream, prevOffers);
+          // Фоновый refetch (preserveDrafts) не должен сбрасывать flash-баннеры:
+          // после успешного PUSH draft уже чистый, иначе success исчезает раньше
+          // централизованного autoHide FlashAlert (success → 5с).
           next[stream.id] = {
             baseline: offers,
             baselineRevision: data.revision,
             draft: offers,
             validationError: null,
             pushing: false,
-            pushError: null,
-            pushSuccess: null,
-            rollbackNotice: null,
+            pushError: preserveDrafts ? (previous?.pushError ?? null) : null,
+            pushSuccess: preserveDrafts
+              ? (previous?.pushSuccess ?? null)
+              : null,
+            rollbackNotice: preserveDrafts
+              ? (previous?.rollbackNotice ?? null)
+              : null,
             addQuery: "",
             selectedToAdd: null,
             addDropdownOpen: false,

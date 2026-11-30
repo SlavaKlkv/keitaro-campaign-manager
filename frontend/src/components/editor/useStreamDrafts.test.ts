@@ -124,6 +124,29 @@ describe("сохранность черновиков", () => {
     ]);
     expect(result.current.anyDirty).toBe(true);
   });
+  it("фоновый refetch после PUSH сохраняет success-баннер", async () => {
+    const { result } = setup();
+    act(() => result.current.handleShareChange(1, 10, "60"));
+    await act(async () => {
+      await result.current.handlePushToKt(1);
+    });
+    expect(result.current.streamStates[1].pushSuccess).toBe(
+      "Изменения сохранены в Keitaro",
+    );
+    act(() => result.current.initStreamStatesFromData(data, true));
+    expect(result.current.streamStates[1].pushSuccess).toBe(
+      "Изменения сохранены в Keitaro",
+    );
+  });
+  it("явный FETCH сбрасывает success-баннер", async () => {
+    const { result } = setup();
+    act(() => result.current.handleShareChange(1, 10, "60"));
+    await act(async () => {
+      await result.current.handlePushToKt(1);
+    });
+    act(() => result.current.initStreamStatesFromData(data));
+    expect(result.current.streamStates[1].pushSuccess).toBeNull();
+  });
   it("явный FETCH сбрасывает черновик к серверным значениям", () => {
     const { result } = setup();
     act(() => result.current.handleShareChange(2, 10, "70"));
