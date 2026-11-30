@@ -32,7 +32,6 @@ interface StreamCardProps {
   onEditStreamGeosChange: (value: string) => void;
   onEditStreamRedirectUrlChange: (value: string) => void;
   onSaveStreamEdit: (stream: StreamInfo) => void;
-  onDeleteStream: (stream: StreamInfo) => void;
   onPushToKt: (streamId: number) => void;
   onCancelDraft: (streamId: number) => void;
   onShareChange: (streamId: number, offerId: number, rawValue: string) => void;
@@ -75,7 +74,6 @@ export function StreamCard({
   onEditStreamGeosChange,
   onEditStreamRedirectUrlChange,
   onSaveStreamEdit,
-  onDeleteStream,
   onPushToKt,
   onCancelDraft,
   onShareChange,
@@ -199,14 +197,6 @@ export function StreamCard({
             }
           >
             {editingStreamId === stream.id ? "Скрыть" : "Изменить"}
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger btn-sm"
-            disabled={streamActionBusyId === stream.id}
-            onClick={() => onDeleteStream(stream)}
-          >
-            Удалить
           </button>
           {isLandings && st && (dirty || st.pushing) && (
             <>
