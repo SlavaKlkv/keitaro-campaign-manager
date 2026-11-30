@@ -20,11 +20,6 @@ export const campaignsApi = {
       qs ? `/api/v1/campaigns?${qs}` : "/api/v1/campaigns",
     );
   },
-  deleteCampaign: (campaignId: number, revision?: string | null) =>
-    requestJson<{ deleted: boolean; campaign_id: number }>(
-      `/api/v1/campaigns/${campaignId}`,
-      { method: "DELETE", headers: conditionalHeaders(revision) },
-    ),
   createCampaign: (payload: CampaignCreatePayload) =>
     requestJson<CampaignCreateResponse>("/api/v1/campaigns", {
       method: "POST",

@@ -1,6 +1,4 @@
 import type {
-  BulkCampaignCleanupApplyResponse,
-  BulkCampaignCleanupPreviewResponse,
   BulkCampaignCreateItem,
   BulkCampaignCreateResponse,
   BulkCampaignStateResponse,
@@ -96,26 +94,6 @@ export const bulkApi = {
       {
         method: "POST",
         body: JSON.stringify(payload),
-      },
-    ),
-  previewBulkCleanup: (prefix: string) =>
-    requestJson<BulkCampaignCleanupPreviewResponse>(
-      "/api/v1/campaigns/bulk-cleanup/preview",
-      {
-        method: "POST",
-        body: JSON.stringify({ prefix }),
-      },
-    ),
-  applyBulkCleanup: (
-    prefix: string,
-    campaign_ids?: number[] | null,
-    expected_versions?: Record<string, string>,
-  ) =>
-    requestJson<BulkCampaignCleanupApplyResponse>(
-      "/api/v1/campaigns/bulk-cleanup/apply",
-      {
-        method: "POST",
-        body: JSON.stringify({ prefix, campaign_ids, expected_versions }),
       },
     ),
   diffCampaigns: (

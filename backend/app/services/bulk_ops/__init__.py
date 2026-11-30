@@ -1,11 +1,5 @@
 """Массовые операции. Публичные импорты сохраняют совместимость."""
 
-from .cleanup import (
-    apply_bulk_campaign_cleanup_service as apply_bulk_campaign_cleanup_service,
-)
-from .cleanup import (
-    collect_cleanup_plan as collect_cleanup_plan,
-)
 from .creation import (
     bulk_create_campaigns_service as bulk_create_campaigns_service,
 )

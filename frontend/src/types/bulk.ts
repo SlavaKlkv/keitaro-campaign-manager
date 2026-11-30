@@ -159,26 +159,3 @@ export interface BulkDomainSwapApplyResponse {
   failed: number;
   results: BulkDomainSwapItem[];
 }
-
-export interface BulkCampaignCleanupItem {
-  campaign_id: number;
-  campaign_name: string;
-  state?: string | null;
-  group?: string | null;
-  status: string;
-  error?: string | null;
-}
-
-export interface BulkCampaignCleanupPreviewResponse {
-  versions?: Record<string, string>;
-  prefix: string;
-  matched_campaigns: BulkCampaignCleanupItem[];
-}
-
-export interface BulkCampaignCleanupApplyResponse {
-  prefix: string;
-  total: number;
-  succeeded: number;
-  failed: number;
-  results: BulkCampaignCleanupItem[];
-}

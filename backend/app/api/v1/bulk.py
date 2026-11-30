@@ -10,9 +10,6 @@ from app.database import get_db
 from app.guarded_client import get_guarded_client, snapshot_versions
 from app.keitaro import KeitaroClientProtocol
 from app.schemas import (
-    BulkCampaignCleanupApplyResponse,
-    BulkCampaignCleanupPreviewResponse,
-    BulkCampaignCleanupRequest,
     BulkCampaignCreateRequest,
     BulkCampaignCreateResponse,
     BulkCampaignStateRequest,
@@ -33,14 +30,12 @@ from app.schemas import (
     CloneGeosResponse,
 )
 from app.services.bulk_ops import (
-    apply_bulk_campaign_cleanup_service,
     apply_bulk_domain_swap_service,
     apply_bulk_offer_replace_service,
     apply_bulk_stream_update_service,
     bulk_create_campaigns_service,
     bulk_update_campaign_state_service,
     clone_campaign_to_geos_service,
-    collect_cleanup_plan,
     collect_domain_swap_plan,
     collect_replace_plan,
     collect_stream_update_plan,
@@ -132,30 +127,6 @@ async def apply_bulk_domain_swap(
 ) -> BulkDomainSwapApplyResponse:
     """Применяет массовую замену домена через PUT /campaigns/{id}."""
     return await apply_bulk_domain_swap_service(payload, db, client)
-
-
-@router.post("/bulk-cleanup/preview", response_model=BulkCampaignCleanupPreviewResponse)
-async def preview_bulk_campaign_cleanup(
-    payload: BulkCampaignCleanupRequest,
-    client: KeitaroClientProtocol = Depends(get_guarded_client),
-) -> BulkCampaignCleanupPreviewResponse:
-    """Предпросмотр тестовых кампаний, подходящих под префикс для удаления."""
-    matched = await collect_cleanup_plan(payload, client)
-    return BulkCampaignCleanupPreviewResponse(
-        versions=await snapshot_versions(client, [item.campaign_id for item in matched]),
-        prefix=payload.prefix,
-        matched_campaigns=matched,
-    )
-
-
-@router.post("/bulk-cleanup/apply", response_model=BulkCampaignCleanupApplyResponse)
-async def apply_bulk_campaign_cleanup(
-    payload: BulkCampaignCleanupRequest,
-    db: AsyncSession = Depends(get_db),
-    client: KeitaroClientProtocol = Depends(get_guarded_client),
-) -> BulkCampaignCleanupApplyResponse:
-    """Удаляет тестовые кампании, соответствующие префиксу (с защитой по префиксу)."""
-    return await apply_bulk_campaign_cleanup_service(payload, db, client)
 
 
 @router.post("/diff", response_model=CampaignDiffResponse)

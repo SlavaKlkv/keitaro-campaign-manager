@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from .versions import VersionedPreview, VersionedRequest
 
@@ -81,47 +81,3 @@ class BulkDomainSwapApplyResponse(BaseModel):
     succeeded: int
     failed: int
     results: list[BulkDomainSwapItem]
-
-
-class BulkCampaignCleanupRequest(VersionedRequest):
-    """Запрос предпросмотра или удаления тестовых кампаний по префиксу имени."""
-
-    prefix: str = Field(min_length=1, max_length=60)
-    campaign_ids: list[int] | None = None
-
-    @field_validator("prefix")
-    @classmethod
-    def validate_prefix(cls, value: str) -> str:
-        """Обрезает пробелы и требует непустой префикс во избежание удаления всех кампаний."""
-        cleaned = value.strip()
-        if not cleaned:
-            raise ValueError("Укажите непустой префикс имени кампаний")
-        return cleaned
-
-
-class BulkCampaignCleanupItem(BaseModel):
-    """Элемент списка кампаний для массовой уборки по префиксу."""
-
-    campaign_id: int
-    campaign_name: str
-    state: str | None = None
-    group: str | None = None
-    status: str = "pending"
-    error: str | None = None
-
-
-class BulkCampaignCleanupPreviewResponse(VersionedPreview):
-    """Предпросмотр массового удаления кампаний по префиксу."""
-
-    prefix: str
-    matched_campaigns: list[BulkCampaignCleanupItem]
-
-
-class BulkCampaignCleanupApplyResponse(BaseModel):
-    """Итог массового удаления кампаний по префиксу."""
-
-    prefix: str
-    total: int
-    succeeded: int
-    failed: int
-    results: list[BulkCampaignCleanupItem]

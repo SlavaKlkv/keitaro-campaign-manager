@@ -7,7 +7,6 @@ import type {
   MetaResponse,
 } from "../types";
 import { FlashAlert } from "./FlashAlert";
-import { BulkCleanupTab } from "./bulk/BulkCleanupTab";
 import { BulkDiffTab } from "./bulk/BulkDiffTab";
 import { BulkDomainSwapTab } from "./bulk/BulkDomainSwapTab";
 import { BulkOfferInspectorTab } from "./bulk/BulkOfferInspectorTab";
@@ -21,8 +20,7 @@ type OperationsTab =
   | "domain"
   | "stream_update"
   | "diff"
-  | "inspector"
-  | "cleanup";
+  | "inspector";
 
 const OPERATIONS_TABS: readonly [OperationsTab, string][] = [
   ["replace", "Замена оффера"],
@@ -31,7 +29,6 @@ const OPERATIONS_TABS: readonly [OperationsTab, string][] = [
   ["stream_update", "Фильтры и URL"],
   ["diff", "Сравнение"],
   ["inspector", "Использование"],
-  ["cleanup", "Очистка"],
 ];
 
 interface BulkOperationsProps {
@@ -230,9 +227,6 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
             setOpsTab("replace");
           }}
         />
-      )}
-      {opsTab === "cleanup" && (
-        <BulkCleanupTab meta={meta} onReloadCampaigns={loadCampaigns} />
       )}
     </div>
   );

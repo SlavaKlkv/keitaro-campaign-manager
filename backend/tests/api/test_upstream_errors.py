@@ -46,7 +46,6 @@ def failing_client(request: pytest.FixtureRequest, api_client: TestClient) -> Ge
         ("get", "/api/v1/campaigns/55/streams", None),
         ("post", "/api/v1/campaigns/55/enable", None),
         ("post", "/api/v1/campaigns/55/disable", None),
-        ("delete", "/api/v1/campaigns/55", None),
         ("get", "/api/v1/streams/501", None),
         ("post", "/api/v1/streams/501/enable", None),
         ("post", "/api/v1/streams/501/disable", None),
