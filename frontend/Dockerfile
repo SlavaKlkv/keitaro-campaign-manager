@@ -1,14 +1,54 @@
-FROM node:24-alpine AS build
+# syntax=docker/dockerfile:1
+# Multi-stage: deps → dev | test | build → prod
+# Сборка: docker build --target <dev|test|prod> .
+
+# ── Зависимости (кешируются отдельно от исходников) ──────────────────────────
+FROM node:24-alpine AS deps
 
 WORKDIR /app
 
 COPY package.json package-lock.json ./
 RUN npm ci
 
+# ── DEV: Vite HMR ────────────────────────────────────────────────────────────
+FROM deps AS dev
+
+COPY --chown=node:node index.html vite.config.ts tsconfig.json ./
+COPY --chown=node:node public ./public
+COPY --chown=node:node src ./src
+
+# Права записи для Compose Watch (синхронизация в /app)
+RUN chown -R node:node /app
+
+USER node
+
+EXPOSE 5173
+
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
+
+# ── TEST: Vitest + tsc + production build ────────────────────────────────────
+FROM deps AS test
+
+COPY --chown=node:node index.html vite.config.ts tsconfig.json ./
+COPY --chown=node:node public ./public
+COPY --chown=node:node src ./src
+COPY --chown=node:node docker-checks.sh /app/docker-checks.sh
+
+RUN chmod 755 /app/docker-checks.sh \
+    && chown -R node:node /app
+
+USER node
+
+CMD ["/app/docker-checks.sh"]
+
+# ── Сборка статики для production ────────────────────────────────────────────
+FROM deps AS build
+
 COPY . .
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:alpine AS runtime
+# ── PROD: Nginx без Node и без исходников ────────────────────────────────────
+FROM nginxinc/nginx-unprivileged:alpine AS prod
 
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf

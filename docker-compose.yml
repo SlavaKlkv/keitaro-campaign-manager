@@ -1,3 +1,8 @@
+# Production-конфигурация (по умолчанию).
+# DEV:  docker compose -f docker-compose.yml -f docker-compose.dev.yml ...
+# TEST: docker compose -f docker-compose.yml -f docker-compose.test.yml ...
+# Или через Makefile: make prod / make dev / make test
+
 x-logging: &default-logging
   driver: json-file
   options:
@@ -24,15 +29,19 @@ services:
     restart: unless-stopped
 
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: prod
+    image: keitaro-campaign-manager-backend:${IMAGE_TAG:-prod}
     env_file:
-      - path: .env
+      - path: ${ENV_FILE:-.env.prod}
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-keitaro_manager}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${FRONTEND_PORT:-5173},http://127.0.0.1:${FRONTEND_PORT:-5173}}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${FRONTEND_PORT:-3080},http://127.0.0.1:${FRONTEND_PORT:-3080}}
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "${BACKEND_PORT:-8001}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,9 +61,13 @@ services:
     restart: unless-stopped
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: prod
+    image: keitaro-campaign-manager-frontend:${IMAGE_TAG:-prod}
     ports:
-      - "${FRONTEND_PORT:-5173}:8080"
+      - "${FRONTEND_PORT:-3080}:8080"
     depends_on:
       backend:
         condition: service_healthy

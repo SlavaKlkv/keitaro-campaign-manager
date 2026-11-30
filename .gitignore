@@ -8,6 +8,9 @@ CODEX.md
 # Системные и временные файлы
 .DS_Store
 .env
+.env.dev
+.env.test
+.env.prod
 backups/
 tmp/
 
