@@ -60,6 +60,8 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [loading, setLoading] = useState(true);
   // После первого ответа API — чтобы при refresh пустого журнала не вспыхивала таблица.
   const [hasLoaded, setHasLoaded] = useState(false);
+  // Визуальный busy с задержкой: быстрый ответ не дёргает кнопку.
+  const [busyVisible, setBusyVisible] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,6 +75,21 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     readSavedPerPage("logsPerPage", 20),
   );
   const cardRef = useRef<HTMLElement | null>(null);
+  const hasLoadedRef = useRef(false);
+  const busyDelayRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      operation.trim() ||
+      statusFilter ||
+      actorFilter.trim() ||
+      resourceIdInput.trim(),
+  );
+  const emptyStateMessage = hasActiveFilters
+    ? "Записей по текущим фильтрам нет."
+    : "Журнал пуст.";
+  // На повторных запросах не блокируем фильтры жёстким disabled — меньше визуального дёрганья.
+  const blockFilters = loading && !hasLoaded;
 
   const buildFilters = useCallback(
     (currentPage: number): LogsQueryFilters => {
@@ -94,29 +111,58 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   useEffect(
     () => () => {
       logsRequest.current += 1;
+      if (busyDelayRef.current !== null) {
+        clearTimeout(busyDelayRef.current);
+        busyDelayRef.current = null;
+      }
     },
     [],
   );
+
+  const markLoaded = () => {
+    hasLoadedRef.current = true;
+    setHasLoaded(true);
+  };
+
+  const clearBusyDelay = () => {
+    if (busyDelayRef.current !== null) {
+      clearTimeout(busyDelayRef.current);
+      busyDelayRef.current = null;
+    }
+  };
 
   const loadLogs = useCallback(
     async (targetPage = page) => {
       const request = ++logsRequest.current;
       setLoading(true);
       setError(null);
+      clearBusyDelay();
+      // Первая загрузка — сразу; refresh — busy только если запрос затянулся.
+      if (hasLoadedRef.current) {
+        busyDelayRef.current = setTimeout(() => {
+          if (request === logsRequest.current) setBusyVisible(true);
+        }, 220);
+      } else {
+        setBusyVisible(true);
+      }
       try {
         const res = await api.listLogs(buildFilters(targetPage));
         if (request !== logsRequest.current) return;
         setLogs(res.items);
         setTotal(res.total);
-        setHasLoaded(true);
+        markLoaded();
       } catch (err) {
         if (request !== logsRequest.current) return;
-        setHasLoaded(true);
+        markLoaded();
         setError(
           err instanceof ApiError ? err.message : "Не удалось загрузить журнал",
         );
       } finally {
-        if (request === logsRequest.current) setLoading(false);
+        if (request === logsRequest.current) {
+          clearBusyDelay();
+          setLoading(false);
+          setBusyVisible(false);
+        }
       }
     },
     [buildFilters, page],
@@ -201,11 +247,16 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           </button>
           <button
             type="button"
-            className="btn btn-secondary"
-            onClick={() => void loadLogs(page)}
-            disabled={loading}
+            className={`btn btn-secondary${busyVisible ? " btn-soft-busy" : ""}`}
+            onClick={() => {
+              if (loading) return;
+              void loadLogs(page);
+            }}
+            disabled={blockFilters}
+            aria-busy={busyVisible}
+            aria-disabled={loading}
           >
-            {loading ? "Загрузка…" : "Обновить"}
+            Обновить
           </button>
         </div>
       </div>
@@ -321,7 +372,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
               type="button"
               className="btn btn-primary"
               onClick={handleApplyFilters}
-              disabled={loading}
+              disabled={blockFilters}
             >
               Применить
             </button>
@@ -329,7 +380,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
               type="button"
               className="btn btn-secondary"
               onClick={handleResetFilters}
-              disabled={loading}
+              disabled={blockFilters}
             >
               Сбросить
             </button>
@@ -347,7 +398,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
 
       {logs.length === 0 ? (
         hasLoaded ? (
-          <p className="empty-state">Записей по текущим фильтрам нет.</p>
+          <p className="empty-state">{emptyStateMessage}</p>
         ) : null
       ) : (
         <>

@@ -26,6 +26,7 @@ vi.mock("../api/client", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 beforeEach(() => {
@@ -33,16 +34,30 @@ beforeEach(() => {
 });
 
 describe("OperationLogs empty refresh", () => {
-  it("показывает empty state и не рендерит таблицу при пустом ответе", async () => {
+  it("при пустом журнале без фильтров показывает «Журнал пуст.»", async () => {
     render(<OperationLogs />);
+
+    expect(await screen.findByText("Журнал пуст.")).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
+  });
+
+  it("при пустой выдаче с фильтрами показывает сообщение про фильтры", async () => {
+    render(<OperationLogs />);
+    await screen.findByText("Журнал пуст.");
+
+    fireEvent.change(screen.getByLabelText("Поиск (описание / операция)"), {
+      target: { value: "zzz_missing" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Применить" }));
 
     expect(
       await screen.findByText("Записей по текущим фильтрам нет."),
     ).toBeTruthy();
-    expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
   });
 
-  it("при обновлении пустого журнала не вспыхивает таблица с заголовками", async () => {
+  it("при обновлении пустого журнала не вспыхивает таблица и не меняет текст кнопки", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+
     let resolveRefresh: (value: { items: []; total: number }) => void = () => {};
     const refreshPromise = new Promise<{ items: []; total: number }>(
       (resolve) => {
@@ -56,25 +71,29 @@ describe("OperationLogs empty refresh", () => {
 
     render(<OperationLogs />);
 
-    expect(
-      await screen.findByText("Записей по текущим фильтрам нет."),
-    ).toBeTruthy();
+    expect(await screen.findByText("Журнал пуст.")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Обновить" }));
+    const refreshBtn = screen.getByRole("button", { name: "Обновить" });
+    fireEvent.click(refreshBtn);
 
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Загрузка…" })).toBeTruthy();
-    });
-    expect(screen.getByText("Записей по текущим фильтрам нет.")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(250);
+
+    expect(screen.getByRole("button", { name: "Обновить" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Обновить" }).className).toContain(
+      "btn-soft-busy",
+    );
+    expect(screen.getByText("Журнал пуст.")).toBeTruthy();
     expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
 
     resolveRefresh({ items: [], total: 0 });
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Обновить" })).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Обновить" }).className,
+      ).not.toContain("btn-soft-busy");
     });
-    expect(screen.getByText("Записей по текущим фильтрам нет.")).toBeTruthy();
+    expect(screen.getByText("Журнал пуст.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -85,7 +104,10 @@ describe("OperationLogs empty refresh", () => {
 
     render(<OperationLogs />);
 
-    expect(screen.queryByText("Записей по текущим фильтрам нет.")).toBeNull();
+    expect(screen.queryByText("Журнал пуст.")).toBeNull();
+    expect(
+      screen.queryByText("Записей по текущим фильтрам нет."),
+    ).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
   });
 });

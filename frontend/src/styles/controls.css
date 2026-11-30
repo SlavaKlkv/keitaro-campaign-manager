@@ -39,6 +39,13 @@
   cursor: not-allowed;
 }
 
+/* Мягкий busy без смены текста кнопки (быстрый refresh не дёргает лейбл). */
+.btn-soft-busy {
+  opacity: 0.72;
+  pointer-events: none;
+  cursor: progress;
+}
+
 .btn-primary {
   background: var(--accent);
   color: var(--on-accent);
