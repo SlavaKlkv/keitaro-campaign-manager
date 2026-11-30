@@ -308,6 +308,8 @@ def test_update_campaign_and_bulk_domain_swap(demo_api_client: TestClient) -> No
         json={"source_domain_id": 10, "target_domain_id": 10},
     )
     assert same_domain.status_code == 422
+    same_msgs = [item["msg"] for item in same_domain.json()["detail"] if isinstance(item, dict) and "msg" in item]
+    assert same_msgs == ["Целевой домен должен отличаться от исходного"]
 
     preview = demo_api_client.post(
         "/api/v1/campaigns/bulk-domain-swap/preview",

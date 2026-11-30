@@ -123,7 +123,10 @@ describe("api client runtime headers and error handling", () => {
         .mockResolvedValueOnce(
           new Response(
             JSON.stringify({
-              detail: [{ msg: "Поле обязательно" }, { loc: ["body"] }],
+              detail: [
+                { msg: "Value error, Целевой домен должен отличаться от исходного" },
+                { loc: ["body"] },
+              ],
               code: "validation_error",
               request_id: "req-422",
             }),
@@ -154,7 +157,8 @@ describe("api client runtime headers and error handling", () => {
 
     await expect(api.getMeta(true)).rejects.toMatchObject({
       status: 422,
-      message: 'Поле обязательно; {"loc":["body"]}',
+      message:
+        'Целевой домен должен отличаться от исходного; {"loc":["body"]}',
       code: "validation_error",
       requestId: "req-422",
     });

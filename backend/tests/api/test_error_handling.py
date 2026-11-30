@@ -18,9 +18,39 @@ from app.exceptions import (
     ServiceUnavailableError,
     UpstreamError,
     ValidationAppError,
+    humanize_validation_errors,
 )
 from app.keitaro import KeitaroError
 from app.main import create_app
+
+
+def test_humanize_validation_errors_strips_pydantic_prefixes() -> None:
+    """Кастомные ValueError/AssertionError отдаются без технического префикса Pydantic."""
+    cleaned = humanize_validation_errors(
+        [
+            {
+                "type": "value_error",
+                "loc": ["body"],
+                "msg": "Value error, Целевой домен должен отличаться от исходного",
+                "ctx": {"error": ValueError("Целевой домен должен отличаться от исходного")},
+            },
+            {
+                "type": "assertion_error",
+                "loc": ["body", "name"],
+                "msg": "Assertion failed, Название не должно быть пустым",
+                "ctx": {"error": AssertionError("Название не должно быть пустым")},
+            },
+            {
+                "type": "missing",
+                "loc": ["body", "id"],
+                "msg": "Field required",
+            },
+        ]
+    )
+    assert cleaned[0]["msg"] == "Целевой домен должен отличаться от исходного"
+    assert cleaned[0]["ctx"]["error"] == "Целевой домен должен отличаться от исходного"
+    assert cleaned[1]["msg"] == "Название не должно быть пустым"
+    assert cleaned[2]["msg"] == "Field required"
 
 
 def test_app_error_hierarchy_and_keitaro_error_codes() -> None:
@@ -103,6 +133,10 @@ def test_unified_error_handlers_format_detail_code_and_request_id() -> None:
         assert body_val["request_id"] == "req-val-1"
         assert isinstance(body_val["detail"], list)
         assert isinstance(body_val["errors"], list)
+        for item in body_val["detail"]:
+            if isinstance(item, dict) and isinstance(item.get("msg"), str):
+                assert not item["msg"].startswith("Value error, ")
+                assert not item["msg"].startswith("Assertion failed, ")
 
         r_http = client.get("/probe/does-not-exist", headers={"X-Request-ID": "req-404-1"})
         assert r_http.status_code == 404
