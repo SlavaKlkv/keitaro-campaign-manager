@@ -1,5 +1,6 @@
 import { StreamOfferTable } from "./StreamOfferTable";
 import { FlashAlert } from "../FlashAlert";
+import { useEffect, useRef } from "react";
 import type {
   CampaignTemplateItem,
   MetaResponse,
@@ -40,6 +41,7 @@ interface StreamCardProps {
   onBringBackOffer: (streamId: number, offerId: number) => void;
   onRemoveOffer: (streamId: number, offerId: number) => void;
   onAddQueryFocus: (streamId: number) => void;
+  onAddDropdownClose: (streamId: number) => void;
   onAddQueryChange: (streamId: number, query: string) => void;
   onSelectOfferToAdd: (streamId: number, offer: OfferItem) => void;
   onAddOffer: (streamId: number) => void;
@@ -82,6 +84,7 @@ export function StreamCard({
   onBringBackOffer,
   onRemoveOffer,
   onAddQueryFocus,
+  onAddDropdownClose,
   onAddQueryChange,
   onSelectOfferToAdd,
   onAddOffer,
@@ -89,8 +92,23 @@ export function StreamCard({
   onSaveSplitPreset,
   onDismissFlash,
 }: StreamCardProps) {
+  const addOfferBoxRef = useRef<HTMLDivElement>(null);
   const isLandings = stream.schema === "landings";
   const dirty = st ? isStreamDraftDirty(st.draft, st.baseline) : false;
+
+  useEffect(() => {
+    if (!st?.addDropdownOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        addOfferBoxRef.current &&
+        !addOfferBoxRef.current.contains(event.target as Node)
+      ) {
+        onAddDropdownClose(stream.id);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [st?.addDropdownOpen, stream.id, onAddDropdownClose]);
 
   // SHOW ALL скрывает только уже удалённые в baseline (в т.ч. «removed in KT»).
   // Только что снятые REMOVE в черновике всегда видны — иначе пропадает BRING BACK.
@@ -344,7 +362,7 @@ export function StreamCard({
           />
 
           <div className="add-offer-row">
-            <div className="autocomplete">
+            <div className="autocomplete" ref={addOfferBoxRef}>
               <input
                 type="text"
                 className="inline-input"
@@ -355,6 +373,15 @@ export function StreamCard({
                 onFocus={() => {
                   if (!st.pushing) {
                     onAddQueryFocus(stream.id);
+                  }
+                }}
+                onBlur={(e) => {
+                  if (
+                    !addOfferBoxRef.current?.contains(
+                      e.relatedTarget as Node | null,
+                    )
+                  ) {
+                    onAddDropdownClose(stream.id);
                   }
                 }}
                 onChange={(e) => onAddQueryChange(stream.id, e.target.value)}

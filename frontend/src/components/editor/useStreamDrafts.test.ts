@@ -160,4 +160,11 @@ describe("сохранность черновиков", () => {
     ]);
     expect(result.current.anyDirty).toBe(false);
   });
+  it("закрывает выпадающий список добавления оффера", () => {
+    const { result } = setup();
+    act(() => result.current.setAddQueryFocus(1));
+    expect(result.current.streamStates[1].addDropdownOpen).toBe(true);
+    act(() => result.current.setAddDropdownClose(1));
+    expect(result.current.streamStates[1].addDropdownOpen).toBe(false);
+  });
 });

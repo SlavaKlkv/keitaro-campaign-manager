@@ -416,6 +416,7 @@ export function CampaignEditor({
           onBringBackOffer={drafts.handleBringBackOffer}
           onRemoveOffer={drafts.handleRemoveOffer}
           onAddQueryFocus={drafts.setAddQueryFocus}
+          onAddDropdownClose={drafts.setAddDropdownClose}
           onAddQueryChange={drafts.setAddQueryChange}
           onSelectOfferToAdd={drafts.setSelectOfferToAdd}
           onAddOffer={drafts.handleAddOffer}
