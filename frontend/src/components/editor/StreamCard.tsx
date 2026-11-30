@@ -316,7 +316,7 @@ export function StreamCard({
         <div className="stack">
           {st.rollbackNotice && (
             <FlashAlert
-              variant="warning"
+              variant={dirty ? "warning" : "success"}
               message={st.rollbackNotice}
               onDismiss={() => onDismissFlash(stream.id, "rollbackNotice")}
             />

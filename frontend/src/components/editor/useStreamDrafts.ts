@@ -157,10 +157,15 @@ export function useStreamDrafts({
       const activeSum = nextDraft
         .filter((o) => !o.removed)
         .reduce((acc, o) => acc + o.share, 0);
+      const snapshotDirty = isStreamDraftDirty(nextDraft, st.baseline);
+      // «Стало» часто уже лежит в Keitaro: черновик чистый, PUSH не нужен.
       const validationError =
-        activeSum !== 100
+        snapshotDirty && activeSum !== 100
           ? `Сумма долей снимка равна ${activeSum}% вместо 100%. Скорректируйте доли перед PUSH TO KT.`
           : null;
+      const rollbackNotice = snapshotDirty
+        ? `В черновик загружен снимок из журнала #${pendingRollback.logId} (${pendingRollback.label}). Проверьте изменения и нажмите PUSH TO KT.`
+        : `Снимок из журнала #${pendingRollback.logId} (${pendingRollback.label}) уже совпадает с потоком в Keitaro. Отправлять изменения не нужно.`;
 
       return {
         ...prev,
@@ -170,7 +175,7 @@ export function useStreamDrafts({
           validationError,
           pushError: null,
           pushSuccess: null,
-          rollbackNotice: `В черновик загружен снимок из журнала #${pendingRollback.logId} (${pendingRollback.label}). Проверьте изменения и нажмите PUSH TO KT.`,
+          rollbackNotice,
         },
       };
     });
@@ -223,6 +228,7 @@ export function useStreamDrafts({
           validationError: calc.error,
           pushError: null,
           pushSuccess: null,
+          rollbackNotice: null,
         },
       };
     });
