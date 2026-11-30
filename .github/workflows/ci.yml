@@ -67,7 +67,8 @@ jobs:
 
       - name: Run backend checks (ruff, mypy, pyright, pytest+cov)
         run: |
-          docker compose -p kcm-test -f docker-compose.yml -f docker-compose.test.yml --env-file .env.test run --rm --no-build backend
+          # Образ уже загружен через build-push-action (tag :test); --no-build убран — Compose v5 его не принимает для run
+          docker compose -p kcm-test -f docker-compose.yml -f docker-compose.test.yml --env-file .env.test run --rm backend
 
       - name: Tear down test stack
         if: always()
@@ -99,7 +100,7 @@ jobs:
 
       - name: Run frontend checks (tsc, vitest, production build)
         run: |
-          docker compose -p kcm-test -f docker-compose.yml -f docker-compose.test.yml --env-file .env.test run --rm --no-build frontend
+          docker compose -p kcm-test -f docker-compose.yml -f docker-compose.test.yml --env-file .env.test run --rm frontend
 
       - name: Tear down test stack
         if: always()
