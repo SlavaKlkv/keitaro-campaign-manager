@@ -50,7 +50,7 @@ export function StreamOfferTable({
                     {offer.removed && <span className="tag">(removed)</span>}
                     {offer.removed && offer.removedExternally && (
                       <span className="status-badge status-warning">
-                        удалён в KT
+                        removed in KT
                       </span>
                     )}
                   </div>

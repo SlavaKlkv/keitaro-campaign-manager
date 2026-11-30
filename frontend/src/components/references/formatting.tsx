@@ -1,4 +1,5 @@
 import type { OfferDetailResponse } from "../../types";
+import { entityStateLabel } from "../../utils/statusLabels";
 
 export const formatPayout = (offer: OfferDetailResponse) => {
   if (offer.payout_value === null || offer.payout_value === undefined) {
@@ -18,5 +19,9 @@ export const renderStateBadge = (state?: string | null) => {
       : state === "disabled" || state === "archived"
         ? "status-warning"
         : "";
-  return <span className={`status-badge ${badgeClass}`}>{state}</span>;
+  return (
+    <span className={`status-badge ${badgeClass}`}>
+      {entityStateLabel(state)}
+    </span>
+  );
 };

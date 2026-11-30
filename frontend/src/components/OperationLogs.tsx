@@ -7,6 +7,7 @@ import type {
   PendingRollback,
   SnapshotOfferEntry,
 } from "../types";
+import { operationStatusLabel } from "../utils/statusLabels";
 import { Pagination, readSavedPerPage } from "./Pagination";
 
 interface OperationLogsProps {
@@ -354,7 +355,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
                               : "status-danger"
                           }`}
                         >
-                          {row.status}
+                          {operationStatusLabel(row.status)}
                         </span>
                       </td>
                       <td>

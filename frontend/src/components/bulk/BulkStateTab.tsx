@@ -1,6 +1,10 @@
 import { useCampaignVersions } from "./useCampaignVersions";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
+import {
+  entityStateLabel,
+  healthStatusLabel,
+} from "../../utils/statusLabels";
 import { FlashAlert } from "../FlashAlert";
 import type {
   BulkCampaignStateResponse,
@@ -174,7 +178,7 @@ export function BulkStateTab({
                           : "status-success"
                       }`}
                     >
-                      {c.state === "disabled" ? "Paused" : "Active"}
+                      {entityStateLabel(c.state)}
                     </span>
                   </td>
                   <td>
@@ -188,7 +192,7 @@ export function BulkStateTab({
                               : "status-danger"
                         }`}
                       >
-                        {h.status === "ok" ? "OK" : `${h.issues.length} пробл.`}
+                        {healthStatusLabel(h.status, h.issues.length)}
                       </span>
                     ) : (
                       "—"

@@ -2,6 +2,7 @@ import { useCampaignVersions } from "./useCampaignVersions";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
 import type { CampaignSummary, CloneGeosResponse } from "../../types";
+import { operationStatusLabel } from "../../utils/statusLabels";
 import { FlashAlert } from "../FlashAlert";
 
 interface BulkCloneTabProps {
@@ -187,11 +188,7 @@ export function BulkCloneTab({
                           : "status-danger"
                       }`}
                     >
-                      {r.status === "success"
-                        ? "успех"
-                        : r.status === "error"
-                          ? "ошибка"
-                          : r.status}
+                      {operationStatusLabel(r.status)}
                     </span>
                   </td>
                   <td>

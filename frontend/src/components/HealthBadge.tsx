@@ -25,23 +25,17 @@ function dbDot(health: HealthSnapshot | null, unreachable: boolean): DotKind {
   return health.database === "ok" ? "ok" : "warn";
 }
 
-function formatDbLabel(database: string): string {
-  if (database === "ok") return "ok";
-  if (database === "unavailable") return "недоступна";
-  return database;
-}
-
 function buildStatusLabel(
   health: HealthSnapshot | null,
   unreachable: boolean
 ): string {
   if (unreachable) {
-    return "API недоступен · БД: неизвестно";
+    return "API: unreachable · DB: unknown";
   }
   if (!health) {
-    return "Проверка API и БД…";
+    return "API: pending · DB: pending";
   }
-  return `API: ${health.status} · БД: ${formatDbLabel(health.database)}`;
+  return `API: ${health.status} · DB: ${health.database}`;
 }
 
 /** Компактный бейдж шапки: две точки статуса (API и БД) с точным title/aria. */

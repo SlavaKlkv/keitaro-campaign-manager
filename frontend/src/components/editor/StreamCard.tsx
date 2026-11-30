@@ -6,6 +6,7 @@ import type {
   OfferItem,
   StreamInfo,
 } from "../../types";
+import { entityStateLabel } from "../../utils/statusLabels";
 import { isStreamDraftDirty } from "../../utils/weights";
 import { formatFilters, type StreamState } from "./types";
 
@@ -91,7 +92,7 @@ export function StreamCard({
   const isLandings = stream.schema === "landings";
   const dirty = st ? isStreamDraftDirty(st.draft, st.baseline) : false;
 
-  // SHOW ALL скрывает только уже удалённые в baseline (в т.ч. «удалён в KT»).
+  // SHOW ALL скрывает только уже удалённые в baseline (в т.ч. «removed in KT»).
   // Только что снятые REMOVE в черновике всегда видны — иначе пропадает BRING BACK.
   const baselineRemovedIds = new Set(
     st ? st.baseline.filter((o) => o.removed).map((o) => o.offer_id) : [],
@@ -135,7 +136,7 @@ export function StreamCard({
                   : "status-success"
               }`}
             >
-              {stream.state === "disabled" ? "Paused" : "Active"}
+              {entityStateLabel(stream.state)}
             </span>
             <span className="mono-id">stream_id: {stream.id}</span>
             {dirty && (
