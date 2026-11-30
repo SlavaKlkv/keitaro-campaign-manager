@@ -3,6 +3,7 @@ import { FlashAlert } from "./FlashAlert";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import type { CampaignCreateResponse, MetaResponse, OfferItem } from "../types";
+import { suggestAliasFromName } from "../utils/alias";
 
 interface CampaignCreatorProps {
   meta: MetaResponse | null;
@@ -27,6 +28,7 @@ export function CampaignCreator({
   const [name, setName] = useState("");
   const [countryCode, setCountryCode] = useState("ES");
   const [alias, setAlias] = useState("");
+  const [aliasTouched, setAliasTouched] = useState(false);
   const [domainId, setDomainId] = useState<string>("");
   const [groupId, setGroupId] = useState<string>("");
   const [trafficSourceId, setTrafficSourceId] = useState<string>("");
@@ -58,6 +60,11 @@ export function CampaignCreator({
   useEffect(() => {
     setMetaErrorHidden(false);
   }, [metaError]);
+
+  useEffect(() => {
+    if (aliasTouched) return;
+    setAlias(suggestAliasFromName(name));
+  }, [name, aliasTouched]);
 
   useEffect(() => {
     if (!meta) return;
@@ -297,10 +304,16 @@ export function CampaignCreator({
               type="text"
               maxLength={80}
               pattern="[A-Za-z0-9_-]*"
-              placeholder="Сгенерируется автоматически, если пусто"
+              placeholder="Подставится из названия; пусто — случайный"
               value={alias}
-              onChange={(e) => setAlias(e.target.value)}
+              onChange={(e) => {
+                setAliasTouched(true);
+                setAlias(e.target.value);
+              }}
             />
+            {!aliasTouched && alias && (
+              <span className="muted-copy">Подсказка из названия — можно править</span>
+            )}
           </div>
 
           <div className="field field-span-2" ref={offerBoxRef}>
