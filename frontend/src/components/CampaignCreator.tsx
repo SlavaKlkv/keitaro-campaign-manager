@@ -312,7 +312,7 @@ export function CampaignCreator({
               }}
             />
             {!aliasTouched && alias && (
-              <span className="muted-copy">Подсказка из названия — можно править</span>
+              <span className="muted-copy">Сгенерировано по названию — можно править</span>
             )}
           </div>
 

@@ -183,52 +183,105 @@ function PageJump({
 }) {
   const [editing, setEditing] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const close = () => {
+  const formRef = useRef<HTMLFormElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const cancelledRef = useRef(false);
+  const committedRef = useRef(false);
+
+  const close = (restoreFocus = true) => {
     setEditing(false);
-    requestAnimationFrame(() => triggerRef.current?.focus());
+    if (restoreFocus) {
+      requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  };
+
+  const startEditing = () => {
+    cancelledRef.current = false;
+    committedRef.current = false;
+    setEditing(true);
+  };
+
+  const commitValue = (
+    input: HTMLInputElement,
+    { reportInvalid }: { reportInvalid: boolean },
+  ): boolean => {
+    if (committedRef.current) return true;
+    const value = input.value.trim();
+    const next = Number(value);
+    if (
+      !/^\d+$/.test(value) ||
+      !Number.isSafeInteger(next) ||
+      next < 1 ||
+      next > totalPages
+    ) {
+      if (reportInvalid) {
+        input.setCustomValidity(
+          `Введите целый номер страницы от 1 до ${totalPages}`,
+        );
+        input.reportValidity();
+      }
+      return false;
+    }
+    committedRef.current = true;
+    onPageChange(next);
+    return true;
   };
 
   if (editing && !disabled) {
     return (
-      <input
-        className="pagination-page pagination-page-input"
-        type="text"
-        inputMode="numeric"
-        pattern="[0-9]*"
-        aria-label={`Номер страницы от 1 до ${totalPages}`}
-        title={`Введите номер от 1 до ${totalPages} и нажмите Enter`}
-        defaultValue={current ? page : ""}
-        placeholder="№"
-        autoFocus
-        onFocus={(event) => event.currentTarget.select()}
-        onChange={(event) => event.currentTarget.setCustomValidity("")}
-        onBlur={() => setEditing(false)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
+      <form
+        ref={formRef}
+        className="pagination-jump-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const input = inputRef.current;
+          if (!input) return;
+          if (commitValue(input, { reportInvalid: true })) {
             close();
           }
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          const input = event.currentTarget;
-          const value = input.value.trim();
-          const next = Number(value);
-          if (
-            !/^\d+$/.test(value) ||
-            !Number.isSafeInteger(next) ||
-            next < 1 ||
-            next > totalPages
-          ) {
-            input.setCustomValidity(
-              `Введите целый номер страницы от 1 до ${totalPages}`,
-            );
-            input.reportValidity();
-            return;
-          }
-          onPageChange(next);
-          close();
         }}
-      />
+      >
+        <input
+          ref={inputRef}
+          className="pagination-page pagination-page-input"
+          type="text"
+          inputMode="numeric"
+          enterKeyHint="go"
+          pattern="[0-9]*"
+          aria-label={`Номер страницы от 1 до ${totalPages}`}
+          title={`Введите номер от 1 до ${totalPages} и нажмите Enter или кнопку перехода`}
+          defaultValue={current ? page : ""}
+          placeholder="№"
+          autoFocus
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => event.currentTarget.setCustomValidity("")}
+          onBlur={(event) => {
+            if (formRef.current?.contains(event.relatedTarget as Node)) {
+              return;
+            }
+            if (!cancelledRef.current) {
+              commitValue(event.currentTarget, { reportInvalid: false });
+            }
+            close(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              cancelledRef.current = true;
+              close();
+            }
+          }}
+        />
+        <button
+          type="submit"
+          className="pagination-jump-submit"
+          aria-label="Перейти к странице"
+          title="Перейти к странице"
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          →
+        </button>
+      </form>
     );
   }
 
@@ -257,7 +310,7 @@ function PageJump({
       }
       title="Перейти к странице по номеру"
       disabled={disabled}
-      onClick={() => setEditing(true)}
+      onClick={startEditing}
     >
       {current ? page : "…"}
     </button>

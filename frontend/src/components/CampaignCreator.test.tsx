@@ -123,14 +123,14 @@ describe("CampaignCreator", () => {
     fireEvent.change(nameInput, { target: { value: "test_kulikov_cmpn5" } });
     expect((aliasInput as HTMLInputElement).value).toBe("test-kulikov-cmpn5");
     expect(
-      screen.getByText("Подсказка из названия — можно править"),
+      screen.getByText("Сгенерировано по названию — можно править"),
     ).toBeTruthy();
 
     fireEvent.change(aliasInput, { target: { value: "custom-alias" } });
     fireEvent.change(nameInput, { target: { value: "other_name" } });
     expect((aliasInput as HTMLInputElement).value).toBe("custom-alias");
     expect(
-      screen.queryByText("Подсказка из названия — можно править"),
+      screen.queryByText("Сгенерировано по названию — можно править"),
     ).toBeNull();
   });
 
