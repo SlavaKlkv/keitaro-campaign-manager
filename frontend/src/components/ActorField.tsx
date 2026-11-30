@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, setStoredActor } from "../api/client";
+import { api, getStoredActor, setStoredActor } from "../api/client";
+import { readActorHistory, rememberActor } from "../utils/actorHistory";
 import { Autocomplete } from "./Autocomplete";
 
 interface ActorFieldProps {
@@ -13,10 +14,19 @@ export function ActorField({
   onChange,
   profileKey = "",
 }: ActorFieldProps) {
+  const [saved, setSaved] = useState(() => readActorHistory());
+  const commit = (next: string) => {
+    const cleaned = next.trim();
+    onChange(cleaned);
+    setStoredActor(cleaned);
+    setSaved(rememberActor(cleaned));
+  };
   const [known, setKnown] = useState<string[]>([]);
   useEffect(() => {
     let cancelled = false;
     setKnown([]);
+    const previous = rememberActor(getStoredActor());
+    setSaved(previous);
     void api
       .listLogActors()
       .then((actors) => {
@@ -37,11 +47,15 @@ export function ActorField({
       </span>
       <Autocomplete
         value={value}
-        options={known.map((name) => ({ value: name, label: name }))}
+        options={[...new Set([...saved, ...known])].map((name) => ({
+          value: name,
+          label: name,
+        }))}
         allowCustom
         className="topbar-field-input"
         aria-labelledby="topbar-actor-label"
         placeholder="Имя оператора"
+        onCommit={commit}
         onValueChange={(next) => {
           onChange(next);
           setStoredActor(next);

@@ -8,6 +8,7 @@ import type {
   SnapshotOfferEntry,
 } from "../types";
 import { operationStatusLabel } from "../utils/statusLabels";
+import { readActorHistory } from "../utils/actorHistory";
 import { Autocomplete } from "./Autocomplete";
 import { Pagination, readSavedPerPage } from "./Pagination";
 
@@ -41,13 +42,14 @@ function asSnapshotOffers(raw: unknown): SnapshotOfferEntry[] {
 
 /** Просмотр журнала операций из PostgreSQL с фильтрами, пагинацией, экспортом и откатом к снимку. */
 export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
-  const [actors, setActors] = useState<string[]>([]);
+  const [actors, setActors] = useState<string[]>(() => readActorHistory());
   useEffect(() => {
     let cancelled = false;
     void api
       .listLogActors()
       .then((items) => {
-        if (!cancelled) setActors(items);
+        if (!cancelled)
+          setActors([...new Set([...readActorHistory(), ...items])]);
       })
       .catch(() => {});
     return () => {
