@@ -75,7 +75,7 @@ export function BulkCreateTab({
   onReloadCampaigns,
 }: BulkCreateTabProps) {
   const [bulkText, setBulkText] = useState(
-    "Offer_Test_DE, DE, 18004\nOffer_Test_ES, ES, 18005"
+    "test_lastname_campaign1, DE, 18004\ntest_lastname_campaign2, ES, 18005"
   );
   const [domainId, setDomainId] = useState<string>("");
   const [groupId, setGroupId] = useState<string>("");
@@ -192,7 +192,9 @@ export function BulkCreateTab({
             className="bulk-textarea"
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
-            placeholder={"Camp_DE, DE, 18004\nCamp_ES, ES, 18005"}
+            placeholder={
+              "test_lastname_campaign1, DE, 18004\ntest_lastname_campaign2, ES, 18005"
+            }
           />
         </div>
 
