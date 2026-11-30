@@ -6,7 +6,7 @@ import json
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import Select, desc, func, or_, select
+from sqlalchemy import Select, String, cast, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -22,7 +22,7 @@ def _apply_log_filters(
     stmt: Select[Any],
     *,
     operation: str | None,
-    resource_id: int | None,
+    resource_id: str | None,
     status: str | None,
     actor: str | None,
     search: str | None,
@@ -30,8 +30,10 @@ def _apply_log_filters(
     stmt = stmt.where(OperationLog.profile_id == get_active_profile_id())
     if operation:
         stmt = stmt.where(OperationLog.operation == operation)
-    if resource_id is not None:
-        stmt = stmt.where(OperationLog.resource_id == resource_id)
+    if resource_id is not None and (rid := resource_id.strip()) and rid.isdigit():
+        # Частичное совпадение по цифрам ID (например «94» → #940).
+        escaped_rid = escape_like(rid)
+        stmt = stmt.where(cast(OperationLog.resource_id, String).like(f"%{escaped_rid}%", escape="\\"))
     if status:
         stmt = stmt.where(OperationLog.status == status)
     if actor and actor.strip():
@@ -94,7 +96,10 @@ async def list_operation_logs(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     operation: str | None = Query(default=None, description="Фильтр по типу операции"),
-    resource_id: int | None = Query(default=None, description="Фильтр по ID ресурса"),
+    resource_id: str | None = Query(
+        default=None,
+        description="Фильтр по ID ресурса (частичное совпадение по цифрам)",
+    ),
     status: str | None = Query(default=None, description="Фильтр по статусу (success/error)"),
     actor: str | None = Query(default=None, description="Фильтр по оператору"),
     search: str | None = Query(default=None, description="Поиск по описанию или операции"),
@@ -129,7 +134,7 @@ async def export_operation_logs(
     format: Literal["csv", "json"] = Query(default="csv", description="Формат экспорта: csv или json"),  # noqa: A002
     limit: int = Query(default=1000, ge=1, le=5000),
     operation: str | None = Query(default=None),
-    resource_id: int | None = Query(default=None),
+    resource_id: str | None = Query(default=None),
     status: str | None = Query(default=None),
     actor: str | None = Query(default=None),
     search: str | None = Query(default=None),
