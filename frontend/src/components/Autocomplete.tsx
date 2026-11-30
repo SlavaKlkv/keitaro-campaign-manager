@@ -15,7 +15,6 @@ interface Props {
   id?: string;
   value: string | number;
   onValueChange: (value: string) => void;
-  onCommit?: (value: string) => void;
   options: Option[];
   allowCustom?: boolean;
   disabled?: boolean;
@@ -30,7 +29,6 @@ interface Props {
 export function Autocomplete({
   value,
   onValueChange,
-  onCommit,
   options,
   allowCustom = false,
   ...inputProps
@@ -50,13 +48,15 @@ export function Autocomplete({
     open && !inputProps.disabled && (!allowCustom || filtered.length > 0);
   const choose = (option: Option) => {
     onValueChange(option.value);
-    onCommit?.(option.value);
     setQuery(null);
     setOpen(false);
     setActive(-1);
   };
   return (
-    <div className="autocomplete searchable-select">
+    <div
+      className="autocomplete searchable-select"
+      data-input-value={displayed || inputProps.placeholder}
+    >
       <input
         {...inputProps}
         placeholder={
@@ -85,7 +85,6 @@ export function Autocomplete({
           if (allowCustom) onValueChange(e.target.value);
         }}
         onBlur={() => {
-          onCommit?.(displayed);
           setOpen(false);
           setQuery(null);
           setActive(-1);
@@ -113,7 +112,6 @@ export function Autocomplete({
             if (open && active >= 0 && filtered[active])
               choose(filtered[active]);
             else if (allowCustom) {
-              onCommit?.(displayed);
               setOpen(false);
               setQuery(null);
             }
