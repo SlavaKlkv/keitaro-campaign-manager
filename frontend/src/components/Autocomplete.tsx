@@ -15,6 +15,7 @@ interface Props {
   id?: string;
   value: string | number;
   onValueChange: (value: string) => void;
+  onCommit?: (value: string) => void;
   options: Option[];
   allowCustom?: boolean;
   disabled?: boolean;
@@ -29,6 +30,7 @@ interface Props {
 export function Autocomplete({
   value,
   onValueChange,
+  onCommit,
   options,
   allowCustom = false,
   ...inputProps
@@ -44,8 +46,11 @@ export function Autocomplete({
   const filtered = options.filter((o) =>
     o.label.toLocaleLowerCase().includes((query ?? "").toLocaleLowerCase()),
   );
+  const showOptions =
+    open && !inputProps.disabled && (!allowCustom || filtered.length > 0);
   const choose = (option: Option) => {
     onValueChange(option.value);
+    onCommit?.(option.value);
     setQuery(null);
     setOpen(false);
     setActive(-1);
@@ -62,7 +67,7 @@ export function Autocomplete({
         autoComplete="off"
         role="combobox"
         aria-autocomplete="list"
-        aria-expanded={open && !inputProps.disabled}
+        aria-expanded={showOptions}
         aria-controls={listId}
         aria-activedescendant={
           open && active >= 0 ? `${listId}-${active}` : undefined
@@ -80,6 +85,7 @@ export function Autocomplete({
           if (allowCustom) onValueChange(e.target.value);
         }}
         onBlur={() => {
+          onCommit?.(displayed);
           setOpen(false);
           setQuery(null);
           setActive(-1);
@@ -102,10 +108,12 @@ export function Autocomplete({
             document
               .getElementById(`${listId}-${next}`)
               ?.scrollIntoView?.({ block: "nearest" });
-          } else if (e.key === "Enter" && open) {
+          } else if (e.key === "Enter" && (open || allowCustom)) {
             e.preventDefault();
-            if (active >= 0 && filtered[active]) choose(filtered[active]);
+            if (open && active >= 0 && filtered[active])
+              choose(filtered[active]);
             else if (allowCustom) {
+              onCommit?.(displayed);
               setOpen(false);
               setQuery(null);
             }
@@ -117,7 +125,7 @@ export function Autocomplete({
           }
         }}
       />
-      {open && !inputProps.disabled && (
+      {showOptions && (
         <ul
           id={listId}
           role="listbox"
@@ -125,11 +133,7 @@ export function Autocomplete({
           className="autocomplete-list"
         >
           {filtered.length === 0 && (
-            <li className="autocomplete-empty">
-              {allowCustom
-                ? "Новое имя — продолжайте ввод"
-                : "Ничего не найдено"}
-            </li>
+            <li className="autocomplete-empty">Ничего не найдено</li>
           )}
           {filtered.map((option, index) => (
             <li
