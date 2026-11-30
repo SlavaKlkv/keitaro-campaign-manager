@@ -59,18 +59,19 @@ export function StreamOfferTable({
                   <div className="share-cell">
                     <div className="share-control">
                       <input
-                        type="number"
-                        min={0}
-                        max={100}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
                         disabled={offer.removed || pushing}
                         aria-label={`Доля для оффера ${offer.name}`}
                         className="share-input"
                         value={offer.share}
+                        onFocus={(e) => e.currentTarget.select()}
                         onChange={(e) =>
                           onShareChange(
                             streamId,
                             offer.offer_id,
-                            e.target.value,
+                            e.target.value.replace(/\D/g, ""),
                           )
                         }
                       />
