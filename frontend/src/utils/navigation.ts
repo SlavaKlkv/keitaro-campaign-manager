@@ -21,13 +21,6 @@ export const LEGACY_TAB_MAP: Record<string, ActiveTab> = {
 
 export const TAB_STORAGE_KEY = "kcm-active-tab";
 
-/** Вкладки, где действия пишутся в журнал — там нужен выбор оператора. */
-export const ACTOR_TABS: readonly ActiveTab[] = [
-  "create",
-  "editor",
-  "operations",
-];
-
 /** Нормализует сырое значение вкладки из URL или localStorage. */
 export function normalizeTab(raw: string | null): ActiveTab | null {
   if (!raw) return null;

@@ -34,7 +34,6 @@ import type {
 } from "./types";
 import {
   type ActiveTab,
-  ACTOR_TABS,
   readInitialCampaignId,
   readInitialTab,
   shouldConfirmLeaveEditor,
@@ -289,13 +288,11 @@ export function App() {
               ))}
             </SearchableSelect>
           )}
-          {ACTOR_TABS.includes(tab) && (
-            <ActorField
-              value={actor}
-              onChange={setActor}
-              profileKey={activeProfile}
-            />
-          )}
+          <ActorField
+            value={actor}
+            onChange={setActor}
+            profileKey={activeProfile}
+          />
           {isDemoMode && (
             <span
               className="status-badge status-warning"
