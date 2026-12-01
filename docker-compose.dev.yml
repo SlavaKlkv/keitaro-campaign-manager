@@ -1,7 +1,17 @@
 # Override для разработки: Compose Watch, Vite HMR, uvicorn --reload.
 # Запуск: make dev  (или docker compose -p kcm-dev -f docker-compose.yml -f docker-compose.dev.yml --env-file .env.dev up --watch)
+#
+# Имя БД в DEV зафиксировано как keitaro_manager_dev (не через ${POSTGRES_DB}):
+# корневой `.env` с POSTGRES_DB=keitaro_manager иначе подменяет интерполяцию Compose
+# и backend падает на alembic («database keitaro_manager does not exist»).
 
 services:
+  postgres:
+    environment:
+      POSTGRES_DB: keitaro_manager_dev
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d keitaro_manager_dev"]
+
   backend:
     build:
       target: dev
@@ -10,7 +20,7 @@ services:
       - path: ${ENV_FILE:-.env.dev}
         required: false
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-keitaro_manager_dev}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/keitaro_manager_dev
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:${FRONTEND_PORT:-5173},http://127.0.0.1:${FRONTEND_PORT:-5173}}
     ports: !override
       - "${BACKEND_PORT:-8000}:8000"
