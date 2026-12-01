@@ -295,7 +295,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           <input
             id="log-search"
             type="text"
-            placeholder="Например: Geo, 18001, PUSH…"
+            placeholder="Например: Geo, 18001, Bulk…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
