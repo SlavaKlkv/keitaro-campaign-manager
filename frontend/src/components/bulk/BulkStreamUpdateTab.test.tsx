@@ -75,6 +75,18 @@ describe("BulkStreamUpdateTab", () => {
     ).toBe(false);
   });
 
+  it("выбирает кампанию кликом по строке", () => {
+    render(<BulkStreamUpdateTab campaigns={campaigns} />);
+    const checkbox = screen.getByRole("checkbox", {
+      name: "Обновить Camp A",
+    }) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(screen.getByText(/#10 · Camp A/));
+    expect(checkbox.checked).toBe(true);
+    fireEvent.click(screen.getByText(/#10 · Camp A/));
+    expect(checkbox.checked).toBe(false);
+  });
+
   it("применяет изменения только после предпросмотра", async () => {
     render(<BulkStreamUpdateTab campaigns={campaigns} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Обновить Camp A" }));

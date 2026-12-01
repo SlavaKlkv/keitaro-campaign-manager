@@ -132,20 +132,26 @@ export function BulkDiffTab({ campaigns }: BulkDiffTabProps) {
                   .filter((c) => String(c.id) !== diffRefId)
                   .map((c) => {
                     const checked = diffTargetIds.includes(c.id);
+                    const toggle = () =>
+                      setDiffTargetIds((prev) =>
+                        prev.includes(c.id)
+                          ? prev.filter((id) => id !== c.id)
+                          : [...prev, c.id],
+                      );
                     return (
-                      <tr key={c.id}>
+                      <tr
+                        key={c.id}
+                        className="row-selectable"
+                        aria-selected={checked}
+                        onClick={toggle}
+                      >
                         <td style={{ width: "2.5rem" }}>
                           <input
                             type="checkbox"
                             checked={checked}
                             aria-label={`Сравнить ${c.name}`}
-                            onChange={() =>
-                              setDiffTargetIds((prev) =>
-                                prev.includes(c.id)
-                                  ? prev.filter((id) => id !== c.id)
-                                  : [...prev, c.id],
-                              )
-                            }
+                            onChange={toggle}
+                            onClick={(e) => e.stopPropagation()}
                           />
                         </td>
                         <td>

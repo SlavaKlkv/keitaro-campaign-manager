@@ -164,13 +164,19 @@ export function BulkStateTab({
               const checked = selectedStateIds.includes(c.id);
               const h = campaignsHealth[String(c.id)];
               return (
-                <tr key={c.id}>
+                <tr
+                  key={c.id}
+                  className="row-selectable"
+                  aria-selected={checked}
+                  onClick={() => toggleStateSelection(c.id)}
+                >
                   <td>
                     <input
                       type="checkbox"
                       checked={checked}
                       aria-label={`Выбрать кампанию ${c.name}`}
                       onChange={() => toggleStateSelection(c.id)}
+                      onClick={(e) => e.stopPropagation()}
                     />
                   </td>
                   <td>

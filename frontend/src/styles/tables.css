@@ -38,6 +38,18 @@
   background: color-mix(in srgb, var(--panel-2) 65%, transparent);
 }
 
+.data-table tbody tr.row-selectable {
+  cursor: pointer;
+}
+
+.data-table tbody tr.row-selectable[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.data-table tbody tr.row-selectable[aria-selected="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
 .data-table tr:last-child td {
   border-bottom: 0;
 }
