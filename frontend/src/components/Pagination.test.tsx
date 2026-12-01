@@ -15,7 +15,7 @@ afterEach(() => {
 function itemLabels(items: PaginationItem[]): Array<number | string> {
   return items.map((item) => {
     if (item.type === "edge") {
-      return item.page === 1 ? "|<" : ">|";
+      return item.page;
     }
     if (item.type === "page" || item.type === "current") {
       return item.page;
@@ -25,7 +25,7 @@ function itemLabels(items: PaginationItem[]): Array<number | string> {
   });
 }
 
-function openPageJump(page = 2, totalItems = 100, perPage = 20) {
+function openPageJump(page = 8, totalItems = 150, perPage = 10) {
   const onPageChange = vi.fn();
   render(
     <Pagination
@@ -62,47 +62,48 @@ describe("buildPaginationItems", () => {
     }
   });
 
-  it("6+: края — skip-иконки, в центре любая текущая цифра", () => {
-    expect(itemLabels(buildPaginationItems(1, 6))).toEqual([
-      "|<",
-      "<",
+  it("6+ и C≤4: первые пять цифр в ряд", () => {
+    expect(itemLabels(buildPaginationItems(1, 6))).toEqual([1, 2, 3, 4, 5]);
+    expect(itemLabels(buildPaginationItems(3, 6))).toEqual([1, 2, 3, 4, 5]);
+    expect(itemLabels(buildPaginationItems(4, 15))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("6+ на последней: центр предпоследняя, текущая справа", () => {
+    expect(itemLabels(buildPaginationItems(6, 6))).toEqual([1, "<", 5, ">", 6]);
+    expect(itemLabels(buildPaginationItems(15, 15))).toEqual([
       1,
-      ">",
-      ">|",
-    ]);
-    expect(itemLabels(buildPaginationItems(3, 6))).toEqual([
-      "|<",
       "<",
-      3,
+      14,
       ">",
-      ">|",
+      15,
     ]);
-    expect(itemLabels(buildPaginationItems(6, 6))).toEqual([
-      "|<",
-      "<",
-      6,
-      ">",
-      ">|",
-    ]);
-    expect(itemLabels(buildPaginationItems(4, 7))).toEqual([
-      "|<",
-      "<",
-      4,
-      ">",
-      ">|",
-    ]);
+    const last = buildPaginationItems(15, 15);
+    expect(last[2]).toEqual({ type: "page", page: 14 });
+    expect(last[4]).toEqual({ type: "current", page: 15 });
+  });
+
+  it("6+ в середине: края 1 и T, текущая в центре", () => {
+    expect(itemLabels(buildPaginationItems(5, 6))).toEqual([1, "<", 5, ">", 6]);
+    expect(itemLabels(buildPaginationItems(5, 9))).toEqual([1, "<", 5, ">", 9]);
     expect(itemLabels(buildPaginationItems(8, 15))).toEqual([
-      "|<",
+      1,
       "<",
       8,
       ">",
-      ">|",
+      15,
+    ]);
+    expect(itemLabels(buildPaginationItems(14, 15))).toEqual([
+      1,
+      "<",
+      14,
+      ">",
+      15,
     ]);
   });
 });
 
 describe("Pagination arrows", () => {
-  it("на ≤5 страницах показывает все номера без шевронов", () => {
+  it("на ≤5 страницах показывает все номера без шевронов и без ввода", () => {
     render(
       <Pagination
         totalItems={30}
@@ -120,9 +121,33 @@ describe("Pagination arrows", () => {
     expect(
       screen.queryByRole("button", { name: "Следующая страница" }),
     ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /Ввести номер страницы/,
+      }),
+    ).toBeNull();
+    expect(screen.getByText("1").closest("[aria-current='page']")).toBeTruthy();
   });
 
-  it("6+: края — skip к первой/последней, стрелки вокруг центра", () => {
+  it("6+ у начала (1–5 в ряд): без поля ввода", () => {
+    render(
+      <Pagination
+        totalItems={150}
+        page={1}
+        perPage={10}
+        onPageChange={vi.fn()}
+        onPerPageChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Страница 5" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: /Ввести номер страницы/,
+      }),
+    ).toBeNull();
+  });
+
+  it("6+: края — цифры первой/последней, стрелки вокруг центра", () => {
     const onPageChange = vi.fn();
     render(
       <Pagination
@@ -136,10 +161,8 @@ describe("Pagination arrows", () => {
 
     expect(screen.queryByRole("button", { name: "Назад" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Вперёд" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Первая страница" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Последняя страница" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Страница 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Страница 15" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Предыдущая страница" }));
     expect(onPageChange).toHaveBeenCalledWith(7);
@@ -147,10 +170,10 @@ describe("Pagination arrows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Следующая страница" }));
     expect(onPageChange).toHaveBeenCalledWith(9);
 
-    fireEvent.click(screen.getByRole("button", { name: "Первая страница" }));
+    fireEvent.click(screen.getByRole("button", { name: "Страница 1" }));
     expect(onPageChange).toHaveBeenCalledWith(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Последняя страница" }));
+    fireEvent.click(screen.getByRole("button", { name: "Страница 15" }));
     expect(onPageChange).toHaveBeenCalledWith(15);
   });
 });
@@ -171,14 +194,14 @@ describe("sanitizePaginationPageInput", () => {
 
 describe("Pagination PageJump", () => {
   it("ограничивает длину ввода числом знаков totalPages", () => {
-    const { input } = openPageJump(2, 150, 10); // 15 страниц → 2 знака
+    const { input } = openPageJump(8, 150, 10); // 15 страниц → 2 знака
     expect(input.maxLength).toBe(2);
     fireEvent.change(input, { target: { value: "999" } });
     expect(input.value).toBe("99");
   });
 
   it("не даёт вводить нецифровые символы и заменяет 0", () => {
-    const { input } = openPageJump(2, 150, 10);
+    const { input } = openPageJump(8, 150, 10);
     fireEvent.change(input, { target: { value: "1a2" } });
     expect(input.value).toBe("12");
     fireEvent.change(input, { target: { value: "0" } });
@@ -222,7 +245,7 @@ describe("Pagination PageJump", () => {
   });
 
   it("не вызывает onPageChange при невалидном или пустом значении", () => {
-    const { onPageChange, input } = openPageJump(2, 100, 20);
+    const { onPageChange, input } = openPageJump(8, 150, 10);
     const reportValidity = vi
       .spyOn(input, "reportValidity")
       .mockImplementation(() => false);

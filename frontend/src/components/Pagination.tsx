@@ -33,10 +33,12 @@ function pageItems(current: number, total: number): PaginationItem[] {
 }
 
 /**
- * Полоса пагинации.
- * 1–5 — все номера;
- * 6+ — всегда ровно 5: [|<] [<] [C/ввод] [>] [>|].
- * Подсветка только у цифры в центре (в т.ч. 1 и T); стрелки/skip не подсвечиваем.
+ * Полоса пагинации (всегда ≤5 слотов).
+ * total ≤ 5 — все номера;
+ * total ≥ 6 и C ≤ 4 — `1 2 3 4 5` в ряд (в стрелочном режиме центр не ниже 5);
+ * total ≥ 6 и C = T — [1] [<] [T−1] [>] [T/ввод], стрелка вперёд приглушена;
+ * иначе — [1] [<] [C/ввод] [>] [T].
+ * Подсветка только у текущей цифры; стрелки не подсвечиваем.
  */
 export function buildPaginationItems(
   current: number,
@@ -47,6 +49,22 @@ export function buildPaginationItems(
 
   if (total <= 5) {
     return pageItems(page, total);
+  }
+
+  // У начала — пять цифр в ряд; в стрелочном режиме центр ≥ 5.
+  if (page < 5) {
+    return pageItems(page, 5);
+  }
+
+  // На последней: в центре предпоследняя, текущая справа, «>» приглушена.
+  if (page === total) {
+    return [
+      { type: "edge", page: 1 },
+      { type: "prev", page: total - 1 },
+      { type: "page", page: total - 1 },
+      { type: "next", page: total },
+      { type: "current", page: total },
+    ];
   }
 
   return [
@@ -91,6 +109,10 @@ export function Pagination({
   const from = (safePage - 1) * perPage + 1;
   const to = Math.min(totalItems, safePage * perPage);
   const items = buildPaginationItems(safePage, totalPages);
+  // Ввод номера только в стрелочном режиме; когда все цифры в ряд — только подсветка.
+  const jumpEditable = items.some(
+    (item) => item.type === "prev" || item.type === "next",
+  );
 
   const goToPage = (nextPage: number) => {
     if (
@@ -121,7 +143,7 @@ export function Pagination({
                   disabled={disabled}
                   onPageChange={goToPage}
                   current
-                  editable
+                  editable={jumpEditable}
                 />
               );
             }
@@ -148,19 +170,16 @@ export function Pagination({
               );
             }
             if (item.type === "edge") {
-              const isFirst = item.page === 1;
               return (
                 <button
                   key={`edge-${item.page}-${index}`}
                   type="button"
                   className="pagination-page"
                   disabled={disabled || item.page === safePage}
-                  aria-label={
-                    isFirst ? "Первая страница" : "Последняя страница"
-                  }
+                  aria-label={`Страница ${item.page}`}
                   onClick={() => goToPage(item.page)}
                 >
-                  <PaginationSkipIcon direction={isFirst ? "first" : "last"} />
+                  {item.page}
                 </button>
               );
             }
@@ -212,28 +231,6 @@ function PaginationChevron({ direction }: { direction: "prev" | "next" }) {
       <path
         d={direction === "prev" ? "M6.5 1 1.5 6l5 5" : "M1.5 1 6.5 6l-5 5"}
       />
-    </svg>
-  );
-}
-
-function PaginationSkipIcon({ direction }: { direction: "first" | "last" }) {
-  return (
-    <svg
-      className="pagination-skip"
-      viewBox="0 0 12 12"
-      aria-hidden="true"
-    >
-      {direction === "first" ? (
-        <>
-          <path d="M2 1.5v9" />
-          <path d="M10.5 1 5.5 6l5 5" />
-        </>
-      ) : (
-        <>
-          <path d="M1.5 1 6.5 6l-5 5" />
-          <path d="M10 1.5v9" />
-        </>
-      )}
     </svg>
   );
 }
