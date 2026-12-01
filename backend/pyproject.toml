@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "keitaro-campaign-manager-backend"
+version = "0.1.0"
+description = "Backend API для управления кампаниями и потоками Keitaro"
+requires-python = ">=3.14"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "alembic>=1.14.0",
+    "psycopg[binary]>=3.2.3",
+    "httpx>=0.28.0",
+    "pydantic-settings>=2.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "aiosqlite>=0.20.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=6.0.0",
+    "httpx2>=2.16.0",
+    "respx>=0.22.0",
+    "ruff>=0.8.0",
+    "pyright>=1.1.390",
+    "mypy>=1.14.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["postgres: конкурентные интеграционные тесты на PostgreSQL"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Любое предупреждение (deprecation и т. п.) считается ошибкой, чтобы регрессии не копились
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 90
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+
+[tool.setuptools.packages.find]
+include = ["app*"]

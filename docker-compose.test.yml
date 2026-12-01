@@ -1,0 +1,55 @@
+# Override для изолированного автоматизированного тестирования.
+# Контейнеры завершаются после проверок (restart: "no", --abort-on-container-exit).
+# Запуск: make test
+
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-keitaro_manager_test}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-test}
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-keitaro_manager_test}"]
+    ports: !reset []
+    restart: "no"
+
+  backend:
+    build:
+      target: test
+    image: keitaro-campaign-manager-backend:test
+    env_file:
+      - path: ${ENV_FILE:-.env.test}
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-test}@postgres:5432/${POSTGRES_DB:-keitaro_manager_test}
+      TEST_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-test}@postgres:5432/${POSTGRES_DB:-keitaro_manager_test}
+      # Не задаём DEMO_MODE / CAMPAIGN_NAME_PREFIX: тесты мокают Keitaro и фиксируют дефолты Settings
+      KEITARO_API_KEY: ""
+      CHECK_MODE: ${BACKEND_CHECK_MODE:-all}
+    ports: !reset []
+    volumes:
+      - ./scripts:/scripts:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+    # Без entrypoint с миграциями — тесты сами поднимают схему
+
+  frontend:
+    build:
+      target: test
+    image: keitaro-campaign-manager-frontend:test
+    environment:
+      CHECK_MODE: ${FRONTEND_CHECK_MODE:-all}
+    ports: !reset []
+    depends_on: !reset []
+    healthcheck:
+      disable: true
+    restart: "no"
+
+volumes:
+  postgres_test_data:

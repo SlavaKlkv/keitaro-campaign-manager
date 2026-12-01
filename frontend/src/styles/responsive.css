@@ -1,0 +1,215 @@
+/* Адаптация */
+@media (max-width: 820px) {
+  .editor-toolbar {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 780px) {
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding: 0.75rem max(0.875rem, env(safe-area-inset-right))
+      0.75rem max(0.875rem, env(safe-area-inset-left));
+    gap: 0.625rem;
+  }
+
+  .brand {
+    width: 100%;
+    justify-self: auto;
+  }
+
+  .brand-text small {
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar > .nav-tabs {
+    justify-self: auto;
+  }
+
+  .topbar-right {
+    order: 2;
+    flex-wrap: wrap;
+    width: 100%;
+    justify-content: flex-start;
+    justify-self: auto;
+    gap: 0.5rem;
+  }
+
+  .topbar .nav-tabs,
+  .topbar .nav-tabs.nav-tabs-scroll {
+    order: 3;
+    width: 100%;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    justify-content: flex-start;
+  }
+
+  .nav-tab {
+    padding: 0.4375rem 0.6875rem;
+    font-size: 0.75rem;
+    flex-shrink: 0;
+    min-height: 2.25rem;
+  }
+
+  .topbar-select,
+  .topbar-input,
+  .topbar-control {
+    flex: 1 1 8rem;
+    min-width: 0;
+    width: auto;
+    font-size: 0.8125rem;
+    height: 2.5rem;
+  }
+
+  .topbar-field {
+    flex: 1 1 11rem;
+    min-width: 0;
+    max-width: none;
+    height: 2.5rem;
+  }
+
+  .topbar-field-input,
+  .topbar-field-select,
+  .topbar-field-value {
+    font-size: 1rem;
+  }
+
+  .health-badge {
+    flex-shrink: 0;
+    height: 2.5rem;
+  }
+
+  .theme-switch {
+    flex-shrink: 0;
+    height: 2.5rem;
+  }
+
+  .theme-option {
+    width: 1.875rem;
+    height: 1.875rem;
+  }
+
+  .main-container {
+    padding: 1rem max(0.875rem, env(safe-area-inset-right))
+      calc(2.5rem + env(safe-area-inset-bottom))
+      max(0.875rem, env(safe-area-inset-left));
+  }
+
+  .card {
+    padding: 1rem;
+  }
+
+  /* На узком экране sticky-topbar выше (~15.5rem) — иначе якорь уезжает под шапку */
+  .card.result-card,
+  .card.card-scroll-anchor {
+    scroll-margin-top: 16.5rem;
+  }
+
+  .card-head > :first-child,
+  .section-head > :first-child,
+  .result-head > :first-child {
+    flex-basis: 100%;
+  }
+
+  .card-head > :last-child:not(:first-child),
+  .section-head > :last-child:not(:first-child),
+  .result-head > :last-child:not(:first-child) {
+    width: 100%;
+  }
+
+  .card-head .btn-row,
+  .section-head .btn-row,
+  .result-head .btn-row {
+    width: 100%;
+  }
+
+  .form-grid,
+  .form-grid-2,
+  .form-grid-3,
+  .result-meta {
+    grid-template-columns: 1fr;
+  }
+
+  .field-span-2,
+  .tracking-url-cell {
+    grid-column: span 1;
+  }
+
+  .ref-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ref-search {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .col-share,
+  .col-actions {
+    width: auto;
+  }
+
+  .btn {
+    min-height: 2.5rem;
+  }
+
+  .btn-sm {
+    min-height: 2.25rem;
+  }
+
+  .field input,
+  .field select,
+  .input,
+  .inline-input,
+  .bulk-textarea {
+    min-height: 2.75rem;
+    font-size: 1rem; /* iOS не зумит поля ≥16px */
+  }
+
+  .bulk-textarea {
+    min-height: 8rem;
+  }
+
+  .chip-btn {
+    min-height: 2.25rem;
+    min-width: 2.5rem;
+    padding: 0.4375rem 0.6875rem;
+  }
+
+  .checkbox-pill {
+    min-height: 2.5rem;
+    white-space: normal;
+  }
+
+  .card-head .btn-row .btn,
+  .section-head .btn-row .btn {
+    flex: 1 1 calc(50% - 0.375rem);
+  }
+
+  .modal-backdrop {
+    padding: max(0.75rem, env(safe-area-inset-top))
+      max(0.75rem, env(safe-area-inset-right))
+      max(0.75rem, env(safe-area-inset-bottom))
+      max(0.75rem, env(safe-area-inset-left));
+    align-items: flex-end;
+  }
+
+  .modal-dialog {
+    max-width: 100%;
+  }
+
+  .modal-actions {
+    justify-content: stretch;
+  }
+
+  .modal-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+

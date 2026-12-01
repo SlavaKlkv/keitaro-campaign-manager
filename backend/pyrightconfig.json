@@ -1,0 +1,8 @@
+{
+  "venvPath": "/opt",
+  "venv": "venv",
+  "pythonVersion": "3.14",
+  "include": ["app", "tests", "alembic"],
+  "extraPaths": ["."],
+  "typeCheckingMode": "basic"
+}

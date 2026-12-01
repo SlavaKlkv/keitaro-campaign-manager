@@ -1,0 +1,76 @@
+/* Семантические токены монохромной палитры: тёмная база в :root, светлая в :root[data-theme="light"] */
+:root {
+  color-scheme: dark;
+  --bg: #0a0b0d;
+  --panel: #111317;
+  --panel-2: #17191e;
+  --surface-hover: #1e2128;
+  --input-bg: #0d0f12;
+  --line: #272a31;
+  --line-soft: #202329;
+  --line-hover: #3e434d;
+  --text: #f3f4f6;
+  --text-2: #c7cad0;
+  --muted: #9398a3;
+  --faint: #7f848f;
+  --accent: #f3f4f6;
+  --on-accent: #0a0b0d;
+  --accent-soft: #1d2026;
+  --brand-green: #52c46b;
+  --success: #4ade80;
+  --success-bg: #112218;
+  --success-line: #235334;
+  --success-text: #bbf7d0;
+  --warning: #fbbf24;
+  --warning-bg: #1f1a0d;
+  --warning-line: #574417;
+  --warning-text: #fde68a;
+  --danger: #f87171;
+  --danger-bg: #221214;
+  --danger-line: #6b292e;
+  --danger-text: #fecaca;
+  --focus-ring: #e5e7eb;
+  --backdrop: rgba(0, 0, 0, 0.65);
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239398a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f5f4;
+  --panel: #ffffff;
+  --panel-2: #efefed;
+  --surface-hover: #e5e5e2;
+  --input-bg: #ffffff;
+  --line: #dcdcda;
+  --line-soft: #e7e7e5;
+  --line-hover: #b8b8b4;
+  --text: #16181a;
+  --text-2: #3d3f3f;
+  --muted: #595958;
+  --faint: #70706f;
+  --accent: #16181a;
+  --on-accent: #ffffff;
+  --accent-soft: #e6e6e3;
+  --brand-green: #2e9e49;
+  --success: #15803d;
+  --success-bg: #ecfdf3;
+  --success-line: #a7f3c9;
+  --success-text: #166534;
+  --warning: #b45309;
+  --warning-bg: #fef7e6;
+  --warning-line: #f3d796;
+  --warning-text: #854d0e;
+  --danger: #b91c1c;
+  --danger-bg: #fef2f2;
+  --danger-line: #fecaca;
+  --danger-text: #991b1b;
+  --focus-ring: #16181a;
+  --backdrop: rgba(15, 15, 15, 0.42);
+  --shadow-card: 0 6px 20px rgba(15, 15, 15, 0.06);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23595958' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+}
