@@ -327,7 +327,7 @@ def main() -> None:
 
             # 1. Знакомство с темами (тайминги не меняем: 1.0s → 1.0s → 0.6s)
             page.goto(BASE_URL, wait_until="networkidle")
-            page.get_by_text("API: ok · БД: ok").wait_for(timeout=15000)
+            page.locator('.health-badge[aria-label="API: ok · DB: ok"]').wait_for(timeout=15000)
             page.locator('button[type="submit"]:not(:disabled)').wait_for(timeout=20000)
             page.wait_for_timeout(150)
             trim_start = max(0.0, time.monotonic() - recording_started)
@@ -338,7 +338,8 @@ def main() -> None:
             rec.click(page.locator('button[aria-label="Системная тема"]'), pause_after=0.6)
 
             # 2. Создание кампаний: имя, переключение Geo ES (по умолчанию) → AU, оффер
-            rec.type_text(page.locator("#cmp-name"), "test_kulikov_demo_au", delay=32)
+            demo_name = f"test_kulikov_demo_{int(time.time()) % 1000:03d}"
+            rec.type_text(page.locator("#cmp-name"), demo_name, delay=32)
             rec.click(
                 page.locator(".geo-chips button", has_text="AU"),
                 settle=0.14,
@@ -351,7 +352,7 @@ def main() -> None:
             rec.click(first_offer, pause_after=0.35)
 
             rec.click(
-                page.get_by_role("button", name="Create campaign"),
+                page.get_by_role("button", name="Создать кампанию"),
                 settle=0.16,
                 pause_after=0.15,
             )
@@ -361,7 +362,7 @@ def main() -> None:
             match = re.search(r"#(\d+)", result_heading.inner_text())
             if match:
                 created_campaign_id = int(match.group(1))
-            rec.pause(0.6)
+            rec.pause(0.45)
 
             rec.click(
                 page.get_by_role("button", name="Открыть в редакторе"),
@@ -371,7 +372,7 @@ def main() -> None:
 
             # 3. Редактор кампании: ждём загрузки потоков (Flow 1 + Flow 2)
             page.get_by_text("Stream: Офферы").wait_for(timeout=20000)
-            rec.pause(0.5)
+            rec.pause(0.35)
 
             # Добавляем 2 оффера (100% → 50/50 → 34/33/33) со спокойными паузами
             add_input = page.locator('input[aria-label="Поиск оффера для добавления в поток"]')
@@ -381,7 +382,7 @@ def main() -> None:
                 item = page.locator(".autocomplete-list .autocomplete-item").first
                 item.wait_for(timeout=5000)
                 rec.click(item, settle=0.12, pause_after=0.18)
-                rec.click(add_btn, settle=0.12, pause_after=0.3)
+                rec.click(add_btn, settle=0.12, pause_after=0.22)
 
             # Ввод Share 25% + явный клик по Pin → пересчёт 38% / 37% / 25%
             share_inputs = page.locator("input.share-input:not(:disabled)")
@@ -389,7 +390,7 @@ def main() -> None:
             rec.click(
                 page.locator("button.pin-btn:not(:disabled)").nth(2),
                 settle=0.12,
-                pause_after=0.5,
+                pause_after=0.38,
             )
 
             # PUSH TO KT (38% / 37% / 25%) и пауза на результате
@@ -399,25 +400,25 @@ def main() -> None:
                 pause_after=0.15,
             )
             page.get_by_text("Изменения сохранены в Keitaro").wait_for(timeout=20000)
-            rec.pause(0.55)
+            rec.pause(0.45)
 
             # REMOVE (0% / removed / BRING BACK) и откат через CANCEL
             rec.click(
                 page.get_by_role("button", name="REMOVE", exact=True).nth(2),
                 settle=0.12,
-                pause_after=0.5,
+                pause_after=0.38,
             )
             rec.click(
                 page.get_by_role("button", name="CANCEL", exact=True),
                 settle=0.14,
-                pause_after=0.4,
+                pause_after=0.30,
             )
 
             # 4. Вкладка «Операции»: предпросмотр замены оффера
             rec.click(
                 page.locator("nav.nav-tabs button", has_text="Операции"),
                 settle=0.14,
-                pause_after=0.35,
+                pause_after=0.25,
             )
             page.get_by_text("Замена или отключение оффера").wait_for(timeout=10000)
             rec.click(
@@ -426,7 +427,7 @@ def main() -> None:
                 pause_after=0.15,
             )
             page.locator(".data-table tbody tr").first.wait_for(timeout=15000)
-            rec.pause(0.45)
+            rec.pause(0.35)
 
             # 5. Переключение на вкладку Журнал операций
             rec.click(
@@ -435,9 +436,9 @@ def main() -> None:
                 pause_after=0.2,
             )
             page.locator(".data-table tbody tr").first.wait_for(timeout=10000)
-            rec.pause(0.35)
+            rec.pause(0.25)
             rec._wheel_by(420, step=24, wait=16)
-            rec.pause(0.65)
+            rec.pause(0.50)
 
             video = page.video
             context.close()
