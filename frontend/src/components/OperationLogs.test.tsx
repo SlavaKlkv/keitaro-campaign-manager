@@ -54,7 +54,7 @@ describe("OperationLogs empty refresh", () => {
     ).toBeTruthy();
   });
 
-  it("при обновлении пустого журнала не вспыхивает таблица и показывает подтверждение", async () => {
+  it("при обновлении без изменений не вспыхивает таблица и пишет «Обновлений нет.»", async () => {
     let resolveRefresh: (value: { items: []; total: number }) => void = () => {};
     const refreshPromise = new Promise<{ items: []; total: number }>(
       (resolve) => {
@@ -70,27 +70,55 @@ describe("OperationLogs empty refresh", () => {
 
     expect(await screen.findByText("Журнал пуст.")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Обновить" }));
+    const refreshBtn = screen.getByRole("button", { name: "Обновить" });
+    const classBefore = refreshBtn.className;
+    fireEvent.click(refreshBtn);
 
-    const busyBtn = screen.getByRole("button", { name: "Обновление…" });
-    expect((busyBtn as HTMLButtonElement).disabled).toBe(true);
-    expect(busyBtn.getAttribute("aria-busy")).toBe("true");
-    expect(screen.getByText("Журнал пуст.")).toBeTruthy();
-    expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
-    expect(screen.queryByRole("table")).toBeNull();
-
-    resolveRefresh({ items: [], total: 0 });
-
-    expect(await screen.findByText("Журнал обновлён.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Обновить" }).textContent).toBe(
-      "Обновить",
+    expect(screen.getByRole("button", { name: "Обновить" }).className).toBe(
+      classBefore,
     );
     expect(
       (screen.getByRole("button", { name: "Обновить" }) as HTMLButtonElement)
         .disabled,
     ).toBe(false);
     expect(screen.getByText("Журнал пуст.")).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
+
+    resolveRefresh({ items: [], total: 0 });
+
+    expect(await screen.findByText("Обновлений нет.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Обновить" }).textContent).toBe(
+      "Обновить",
+    );
+    expect(screen.getByText("Журнал пуст.")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("при появлении новых записей после обновления пишет «Журнал обновлён.»", async () => {
+    const newRow = {
+      id: 1,
+      created_at: "2026-12-01T08:00:00Z",
+      actor: "anonymous",
+      operation: "campaign.create",
+      resource_type: "campaign",
+      resource_id: 10,
+      status: "success",
+      summary: "Кампания создана",
+      details: null,
+    };
+
+    vi.mocked(api.listLogs)
+      .mockResolvedValueOnce({ items: [], total: 0 })
+      .mockResolvedValueOnce({ items: [newRow], total: 1 });
+
+    render(<OperationLogs />);
+    expect(await screen.findByText("Журнал пуст.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Обновить" }));
+
+    expect(await screen.findByText("Журнал обновлён.")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "ID" })).toBeTruthy();
   });
 
   it("до первого ответа API не показывает ни таблицу, ни empty state", () => {
