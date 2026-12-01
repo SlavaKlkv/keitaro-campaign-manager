@@ -75,6 +75,8 @@ export function App() {
   const [meta, setMeta] = useState<MetaResponse | null>(null);
   const [metaLoading, setMetaLoading] = useState(false);
   const [metaError, setMetaError] = useState<string | null>(null);
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
 
   const [actor, setActor] = useState(() => getStoredActor());
   const [profiles, setProfiles] = useState<KeitaroProfileInfo[]>([]);
@@ -142,7 +144,9 @@ export function App() {
 
   const loadMeta = useCallback(async (refresh = false): Promise<boolean> => {
     const request = ++metaRequest.current;
-    setMetaLoading(true);
+    // Повторное обновление при уже загруженных справочниках — без UI-busy.
+    const quiet = refresh && metaRef.current !== null;
+    if (!quiet) setMetaLoading(true);
     setMetaError(null);
     try {
       const data = await api.getMeta(refresh);
@@ -158,7 +162,7 @@ export function App() {
       );
       return false;
     } finally {
-      if (request === metaRequest.current) setMetaLoading(false);
+      if (request === metaRequest.current && !quiet) setMetaLoading(false);
     }
   }, []);
 

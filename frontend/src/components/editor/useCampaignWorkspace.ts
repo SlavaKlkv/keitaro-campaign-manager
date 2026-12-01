@@ -43,6 +43,8 @@ export function useCampaignWorkspace({
     useState<CampaignStreamsResponse | null>(null);
   const [streamsLoading, setStreamsLoading] = useState(false);
   const [streamsError, setStreamsError] = useState<string | null>(null);
+  const streamsDataRef = useRef(streamsData);
+  streamsDataRef.current = streamsData;
   // По умолчанию скрываем removed: иначе галочка «SHOW ALL» без удалённых
   // офферов выглядит мёртвой, а REMOVE сразу убирает строку из таблицы.
   const [showAllOffers, setShowAllOffers] = useState(false);
@@ -107,7 +109,10 @@ export function useCampaignWorkspace({
   const fetchStreamsFromKt = useCallback(
     async (campaignId: number, preserveDrafts = true) => {
       const request = ++streamsRequest.current;
-      setStreamsLoading(true);
+      // Повторный fetch той же кампании — без UI-busy на кнопке.
+      const quiet =
+        streamsDataRef.current?.campaign.id === campaignId;
+      if (!quiet) setStreamsLoading(true);
       setStreamsError(null);
       try {
         const data = await api.getCampaignStreams(campaignId);
@@ -128,7 +133,9 @@ export function useCampaignWorkspace({
             : "Не удалось загрузить потоки из Keitaro",
         );
       } finally {
-        if (request === streamsRequest.current) setStreamsLoading(false);
+        if (request === streamsRequest.current && !quiet) {
+          setStreamsLoading(false);
+        }
       }
     },
     [initStreamStatesFromData],

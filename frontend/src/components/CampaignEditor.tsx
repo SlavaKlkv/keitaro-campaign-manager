@@ -184,11 +184,15 @@ export function CampaignEditor({
             )}
             <button
               type="button"
-              className="btn btn-secondary"
-              disabled={!selectedCampaignId || streamsLoading || anyPushing}
+              className="btn btn-secondary btn-stable"
+              disabled={
+                !selectedCampaignId ||
+                anyPushing ||
+                (streamsLoading && !streamsData)
+              }
               onClick={() => void workspace.confirmFetchStreams(anyDirty)}
             >
-              {streamsLoading ? "Загрузка…" : "FETCH STREAMS FROM KT"}
+              FETCH STREAMS FROM KT
             </button>
             {streamsData?.campaign.keitaro_url && (
               <a
@@ -236,7 +240,9 @@ export function CampaignEditor({
                 <option value="">
                   {campaignsLoading
                     ? "Загрузка кампаний…"
-                    : "Кампании не найдены"}
+                    : campaignFilter.trim()
+                      ? "Кампании не найдены"
+                      : "Список кампаний пуст"}
                 </option>
               )}
               {filteredCampaigns.map((c) => {

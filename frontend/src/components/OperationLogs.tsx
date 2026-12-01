@@ -58,6 +58,8 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [total, setTotal] = useState(0);
   // true с первого кадра, чтобы «Обновить» не выглядел активным до первой загрузки.
   const [loading, setLoading] = useState(true);
+  // После первого ответа API — чтобы при refresh пустого журнала не вспыхивала таблица.
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -71,6 +73,22 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     readSavedPerPage("logsPerPage", 20),
   );
   const cardRef = useRef<HTMLElement | null>(null);
+  const hasLoadedRef = useRef(false);
+  // Без setState на быстром refresh — иначе кнопка/фильтры перерисовываются.
+  const loadingRef = useRef(true);
+
+  const hasActiveFilters = Boolean(
+    search.trim() ||
+      operation.trim() ||
+      statusFilter ||
+      actorFilter.trim() ||
+      resourceIdInput.trim(),
+  );
+  const emptyStateMessage = hasActiveFilters
+    ? "Записей по текущим фильтрам нет."
+    : "Журнал пуст.";
+  // На повторных запросах не блокируем фильтры жёстким disabled — меньше визуального дёрганья.
+  const blockFilters = loading && !hasLoaded;
 
   const buildFilters = useCallback(
     (currentPage: number): LogsQueryFilters => {
@@ -96,23 +114,36 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     [],
   );
 
+  const markLoaded = () => {
+    hasLoadedRef.current = true;
+    setHasLoaded(true);
+  };
+
   const loadLogs = useCallback(
-    async (targetPage = page) => {
+    async (targetPage = page, options?: { quiet?: boolean }) => {
       const request = ++logsRequest.current;
-      setLoading(true);
+      // quiet: повторный refresh без UI-busy (текст/disabled/opacity не меняются).
+      const quiet = options?.quiet === true && hasLoadedRef.current;
+      loadingRef.current = true;
+      if (!quiet) setLoading(true);
       setError(null);
       try {
         const res = await api.listLogs(buildFilters(targetPage));
         if (request !== logsRequest.current) return;
         setLogs(res.items);
         setTotal(res.total);
+        markLoaded();
       } catch (err) {
         if (request !== logsRequest.current) return;
+        markLoaded();
         setError(
           err instanceof ApiError ? err.message : "Не удалось загрузить журнал",
         );
       } finally {
-        if (request === logsRequest.current) setLoading(false);
+        if (request === logsRequest.current) {
+          loadingRef.current = false;
+          if (!quiet) setLoading(false);
+        }
       }
     },
     [buildFilters, page],
@@ -197,11 +228,14 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           </button>
           <button
             type="button"
-            className="btn btn-secondary"
-            onClick={() => void loadLogs(page)}
-            disabled={loading}
+            className="btn btn-secondary btn-stable"
+            onClick={() => {
+              if (loadingRef.current) return;
+              void loadLogs(page, { quiet: true });
+            }}
+            disabled={blockFilters}
           >
-            {loading ? "Загрузка…" : "Обновить"}
+            Обновить
           </button>
         </div>
       </div>
@@ -317,7 +351,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
               type="button"
               className="btn btn-primary"
               onClick={handleApplyFilters}
-              disabled={loading}
+              disabled={blockFilters}
             >
               Применить
             </button>
@@ -325,7 +359,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
               type="button"
               className="btn btn-secondary"
               onClick={handleResetFilters}
-              disabled={loading}
+              disabled={blockFilters}
             >
               Сбросить
             </button>
@@ -341,8 +375,10 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         />
       )}
 
-      {logs.length === 0 && !loading ? (
-        <p className="empty-state">Записей по текущим фильтрам нет.</p>
+      {logs.length === 0 ? (
+        hasLoaded ? (
+          <p className="empty-state">{emptyStateMessage}</p>
+        ) : null
       ) : (
         <>
           <div className="table-wrap">
