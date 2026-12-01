@@ -213,6 +213,17 @@
   outline: none;
 }
 
+/* Фон шапки — panel-2; переопределяем только заливку autofill */
+.topbar-field input:-webkit-autofill,
+.topbar-field input:-webkit-autofill:hover,
+.topbar-field input:-webkit-autofill:focus,
+.topbar-field input:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  box-shadow: 0 0 0 1000px var(--panel-2) inset;
+  transition: background-color 99999s ease-in-out 0s;
+}
+
 .topbar-field-input::placeholder {
   color: var(--muted);
 }

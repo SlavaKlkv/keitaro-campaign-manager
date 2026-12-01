@@ -66,6 +66,25 @@ select.input {
   color: var(--faint);
 }
 
+/* Убираем синюю/жёлтую заливку Chrome autofill, не отключая подсказки истории */
+.field input:-webkit-autofill,
+.field input:-webkit-autofill:hover,
+.field input:-webkit-autofill:focus,
+.field input:-webkit-autofill:active,
+.input:-webkit-autofill,
+.input:-webkit-autofill:hover,
+.input:-webkit-autofill:focus,
+.input:-webkit-autofill:active,
+.bulk-textarea:-webkit-autofill,
+.bulk-textarea:-webkit-autofill:hover,
+.bulk-textarea:-webkit-autofill:focus,
+.bulk-textarea:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  box-shadow: 0 0 0 1000px var(--input-bg) inset;
+  transition: background-color 99999s ease-in-out 0s;
+}
+
 .geo-chips {
   display: flex;
   flex-wrap: wrap;
