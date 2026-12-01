@@ -43,6 +43,14 @@ def test_logs_filters_pagination_export_and_actor(demo_api_client: TestClient) -
     names = actors.json()
     assert names == ["bob", "alice"]
 
+    operations = demo_api_client.get("/api/v1/logs/operations")
+    assert operations.status_code == 200
+    op_names = operations.json()
+    assert "campaign.enable" in op_names
+    assert "campaign.disable" in op_names
+    # Свежие операции (enable/disable) идут раньше старых из фикстур.
+    assert op_names.index("campaign.enable") < op_names.index("campaign.disable")
+
     # Частичное совпадение по ID ресурса: «10» находит кампанию #101.
     partial_id = demo_api_client.get("/api/v1/logs?resource_id=10&limit=20&offset=0")
     assert partial_id.status_code == 200

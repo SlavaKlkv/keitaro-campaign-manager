@@ -41,6 +41,7 @@ export const historyApi = {
     };
   },
   listLogActors: () => requestJson<string[]>("/api/v1/logs/actors"),
+  listLogOperations: () => requestJson<string[]>("/api/v1/logs/operations"),
   exportLogs: (format: "csv" | "json", filters: LogsQueryFilters = {}) => {
     const params = buildLogsSearchParams(filters);
     params.set("format", format);

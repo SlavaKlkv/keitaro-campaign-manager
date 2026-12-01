@@ -90,6 +90,30 @@ async def list_operation_log_actors(
     return actors
 
 
+@router.get("/operations", response_model=list[str])
+async def list_operation_log_types(
+    db: AsyncSession = Depends(get_db),
+) -> list[str]:
+    """Возвращает уникальные типы операций из журнала текущего профиля (для фильтра в UI)."""
+    stmt = (
+        select(OperationLog.operation, func.max(OperationLog.id).label("last_id"))
+        .where(
+            OperationLog.profile_id == get_active_profile_id(),
+            OperationLog.operation.is_not(None),
+            OperationLog.operation != "",
+        )
+        .group_by(OperationLog.operation)
+        .order_by(desc("last_id"))
+    )
+    rows = (await db.execute(stmt)).all()
+    operations: list[str] = []
+    for operation, _last_id in rows:
+        name = (operation or "").strip()
+        if name:
+            operations.append(name)
+    return operations
+
+
 @router.get("", response_model=list[OperationLogItem])
 async def list_operation_logs(
     response: Response,
