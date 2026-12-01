@@ -264,6 +264,16 @@ export function App() {
         </nav>
 
         <div className="topbar-right">
+          {isDemoMode && (
+            <span
+              className="status-badge status-warning"
+              title="Встроенный in-memory mock Keitaro (DEMO_MODE=true)"
+            >
+              DEMO
+            </span>
+          )}
+          <HealthBadge health={health} unreachable={healthError} />
+          <ThemeSwitcher />
           {profiles.length > 1 && (
             <SearchableSelect
               className="topbar-select"
@@ -293,16 +303,6 @@ export function App() {
             onChange={setActor}
             profileKey={activeProfile}
           />
-          {isDemoMode && (
-            <span
-              className="status-badge status-warning"
-              title="Встроенный in-memory mock Keitaro (DEMO_MODE=true)"
-            >
-              DEMO
-            </span>
-          )}
-          <HealthBadge health={health} unreachable={healthError} />
-          <ThemeSwitcher />
         </div>
       </header>
 
