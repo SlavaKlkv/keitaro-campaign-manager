@@ -61,22 +61,8 @@ button.pagination-page:hover:not(:disabled) {
   stroke-linejoin: round;
 }
 
-.pagination-page:disabled .pagination-chevron,
-.pagination-page:disabled .pagination-skip {
+.pagination-page:disabled .pagination-chevron {
   color: var(--muted);
-}
-
-.pagination-skip {
-  width: 0.75rem;
-  height: 0.75rem;
-  display: block;
-  flex-shrink: 0;
-  fill: none;
-  color: var(--text);
-  stroke: currentColor;
-  stroke-width: 1.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .pagination-page:disabled {

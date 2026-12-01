@@ -35,8 +35,8 @@ function pageItems(current: number, total: number): PaginationItem[] {
 /**
  * Полоса пагинации.
  * 1–5 — все номера;
- * 6+ — всегда ровно 5: [|<] [<] [C/ввод] [>] [>|].
- * Подсветка только у цифры в центре (в т.ч. 1 и T); стрелки/skip не подсвечиваем.
+ * 6+ — всегда ровно 5: [1] [<] [C/ввод] [>] [T].
+ * Подсветка только у цифры в центре (в т.ч. 1 и T); стрелки не подсвечиваем.
  */
 export function buildPaginationItems(
   current: number,
@@ -148,19 +148,16 @@ export function Pagination({
               );
             }
             if (item.type === "edge") {
-              const isFirst = item.page === 1;
               return (
                 <button
                   key={`edge-${item.page}-${index}`}
                   type="button"
                   className="pagination-page"
                   disabled={disabled || item.page === safePage}
-                  aria-label={
-                    isFirst ? "Первая страница" : "Последняя страница"
-                  }
+                  aria-label={`Страница ${item.page}`}
                   onClick={() => goToPage(item.page)}
                 >
-                  <PaginationSkipIcon direction={isFirst ? "first" : "last"} />
+                  {item.page}
                 </button>
               );
             }
@@ -212,28 +209,6 @@ function PaginationChevron({ direction }: { direction: "prev" | "next" }) {
       <path
         d={direction === "prev" ? "M6.5 1 1.5 6l5 5" : "M1.5 1 6.5 6l-5 5"}
       />
-    </svg>
-  );
-}
-
-function PaginationSkipIcon({ direction }: { direction: "first" | "last" }) {
-  return (
-    <svg
-      className="pagination-skip"
-      viewBox="0 0 12 12"
-      aria-hidden="true"
-    >
-      {direction === "first" ? (
-        <>
-          <path d="M2 1.5v9" />
-          <path d="M10.5 1 5.5 6l5 5" />
-        </>
-      ) : (
-        <>
-          <path d="M1.5 1 6.5 6l-5 5" />
-          <path d="M10 1.5v9" />
-        </>
-      )}
     </svg>
   );
 }

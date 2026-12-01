@@ -15,7 +15,7 @@ afterEach(() => {
 function itemLabels(items: PaginationItem[]): Array<number | string> {
   return items.map((item) => {
     if (item.type === "edge") {
-      return item.page === 1 ? "|<" : ">|";
+      return item.page;
     }
     if (item.type === "page" || item.type === "current") {
       return item.page;
@@ -62,41 +62,17 @@ describe("buildPaginationItems", () => {
     }
   });
 
-  it("6+: края — skip-иконки, в центре любая текущая цифра", () => {
-    expect(itemLabels(buildPaginationItems(1, 6))).toEqual([
-      "|<",
-      "<",
-      1,
-      ">",
-      ">|",
-    ]);
-    expect(itemLabels(buildPaginationItems(3, 6))).toEqual([
-      "|<",
-      "<",
-      3,
-      ">",
-      ">|",
-    ]);
-    expect(itemLabels(buildPaginationItems(6, 6))).toEqual([
-      "|<",
-      "<",
-      6,
-      ">",
-      ">|",
-    ]);
-    expect(itemLabels(buildPaginationItems(4, 7))).toEqual([
-      "|<",
-      "<",
-      4,
-      ">",
-      ">|",
-    ]);
+  it("6+: края — цифры 1 и T, в центре текущая", () => {
+    expect(itemLabels(buildPaginationItems(1, 6))).toEqual([1, "<", 1, ">", 6]);
+    expect(itemLabels(buildPaginationItems(3, 6))).toEqual([1, "<", 3, ">", 6]);
+    expect(itemLabels(buildPaginationItems(6, 6))).toEqual([1, "<", 6, ">", 6]);
+    expect(itemLabels(buildPaginationItems(4, 7))).toEqual([1, "<", 4, ">", 7]);
     expect(itemLabels(buildPaginationItems(8, 15))).toEqual([
-      "|<",
+      1,
       "<",
       8,
       ">",
-      ">|",
+      15,
     ]);
   });
 });
@@ -122,7 +98,7 @@ describe("Pagination arrows", () => {
     ).toBeNull();
   });
 
-  it("6+: края — skip к первой/последней, стрелки вокруг центра", () => {
+  it("6+: края — цифры первой/последней, стрелки вокруг центра", () => {
     const onPageChange = vi.fn();
     render(
       <Pagination
@@ -136,10 +112,8 @@ describe("Pagination arrows", () => {
 
     expect(screen.queryByRole("button", { name: "Назад" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Вперёд" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Первая страница" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Последняя страница" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Страница 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Страница 15" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Предыдущая страница" }));
     expect(onPageChange).toHaveBeenCalledWith(7);
@@ -147,10 +121,10 @@ describe("Pagination arrows", () => {
     fireEvent.click(screen.getByRole("button", { name: "Следующая страница" }));
     expect(onPageChange).toHaveBeenCalledWith(9);
 
-    fireEvent.click(screen.getByRole("button", { name: "Первая страница" }));
+    fireEvent.click(screen.getByRole("button", { name: "Страница 1" }));
     expect(onPageChange).toHaveBeenCalledWith(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Последняя страница" }));
+    fireEvent.click(screen.getByRole("button", { name: "Страница 15" }));
     expect(onPageChange).toHaveBeenCalledWith(15);
   });
 });
