@@ -4,7 +4,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
@@ -55,7 +54,7 @@ describe("OperationLogs empty refresh", () => {
     ).toBeTruthy();
   });
 
-  it("при обновлении пустого журнала не вспыхивает таблица и не меняет кнопку", async () => {
+  it("при обновлении пустого журнала не вспыхивает таблица и показывает подтверждение", async () => {
     let resolveRefresh: (value: { items: []; total: number }) => void = () => {};
     const refreshPromise = new Promise<{ items: []; total: number }>(
       (resolve) => {
@@ -71,31 +70,25 @@ describe("OperationLogs empty refresh", () => {
 
     expect(await screen.findByText("Журнал пуст.")).toBeTruthy();
 
-    const refreshBtn = screen.getByRole("button", { name: "Обновить" });
-    const classBefore = refreshBtn.className;
-    fireEvent.click(refreshBtn);
+    fireEvent.click(screen.getByRole("button", { name: "Обновить" }));
 
-    expect(screen.getByRole("button", { name: "Обновить" }).className).toBe(
-      classBefore,
-    );
-    expect(
-      (screen.getByRole("button", { name: "Обновить" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
+    const busyBtn = screen.getByRole("button", { name: "Обновление…" });
+    expect((busyBtn as HTMLButtonElement).disabled).toBe(true);
+    expect(busyBtn.getAttribute("aria-busy")).toBe("true");
     expect(screen.getByText("Журнал пуст.")).toBeTruthy();
     expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
 
     resolveRefresh({ items: [], total: 0 });
 
-    await waitFor(() => {
-      expect(vi.mocked(api.listLogs).mock.calls.length).toBeGreaterThanOrEqual(
-        2,
-      );
-    });
+    expect(await screen.findByText("Журнал обновлён.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Обновить" }).textContent).toBe(
       "Обновить",
     );
+    expect(
+      (screen.getByRole("button", { name: "Обновить" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
     expect(screen.getByText("Журнал пуст.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
