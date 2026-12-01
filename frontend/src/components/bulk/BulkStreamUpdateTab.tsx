@@ -162,20 +162,26 @@ export function BulkStreamUpdateTab({ campaigns }: BulkStreamUpdateTabProps) {
               <tbody>
                 {campaigns.map((c) => {
                   const checked = streamUpdIds.includes(c.id);
+                  const toggle = () =>
+                    setStreamUpdIds((prev) =>
+                      prev.includes(c.id)
+                        ? prev.filter((id) => id !== c.id)
+                        : [...prev, c.id],
+                    );
                   return (
-                    <tr key={c.id}>
+                    <tr
+                      key={c.id}
+                      className="row-selectable"
+                      aria-selected={checked}
+                      onClick={toggle}
+                    >
                       <td style={{ width: "2.5rem" }}>
                         <input
                           type="checkbox"
                           checked={checked}
                           aria-label={`Обновить ${c.name}`}
-                          onChange={() =>
-                            setStreamUpdIds((prev) =>
-                              prev.includes(c.id)
-                                ? prev.filter((id) => id !== c.id)
-                                : [...prev, c.id],
-                            )
-                          }
+                          onChange={toggle}
+                          onClick={(e) => e.stopPropagation()}
                         />
                       </td>
                       <td>
