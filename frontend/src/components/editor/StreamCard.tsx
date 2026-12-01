@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { StreamOfferTable } from "./StreamOfferTable";
 import { FlashAlert } from "../FlashAlert";
 import { useEffect, useRef } from "react";
@@ -420,14 +421,14 @@ export function StreamCard({
           </div>
 
           <div className="btn-row" style={{ flexWrap: "wrap" }}>
-            <select
+            <SearchableSelect
               className="inline-input"
               aria-label="Применить пресет сплита"
               value=""
               disabled={st.pushing || splitPresets.length === 0}
-              onChange={(e) => {
-                if (e.target.value) {
-                  onApplySplitPreset(stream.id, e.target.value);
+              onValueChange={(value) => {
+                if (value) {
+                  onApplySplitPreset(stream.id, value);
                 }
               }}
             >
@@ -441,7 +442,7 @@ export function StreamCard({
                   {preset.name}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
             <button
               type="button"
               className="btn btn-secondary btn-sm"

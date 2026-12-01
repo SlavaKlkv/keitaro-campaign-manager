@@ -176,4 +176,36 @@ describe("api client runtime headers and error handling", () => {
       code: undefined,
     });
   });
+
+  it("дедуплицирует параллельные одинаковые GET через один fetch", async () => {
+    let resolveFetch: ((value: Response) => void) | undefined;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = api.getMeta(false);
+    const second = api.getMeta(false);
+    await Promise.resolve();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resolveFetch?.(
+      new Response(
+        JSON.stringify({
+          domains: [],
+          groups: [],
+          traffic_sources: [],
+          offers: [],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toEqual(b);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import re
+import time
 from typing import Any, Protocol
 
 import httpx
@@ -143,7 +144,7 @@ def _parse_retry_after(header_value: str | None) -> float | None:
 
 
 class KeitaroClient:
-    """Обёртка над httpx.AsyncClient с авторизацией по заголовку Api-Key и ретраями GET."""
+    """Обёртка над httpx.AsyncClient с Api-Key, лимитом параллелизма и circuit breaker."""
 
     def __init__(
         self,
@@ -162,6 +163,12 @@ class KeitaroClient:
         self.base_url = resolved_base.rstrip("/")
         self._max_retries = settings.keitaro_max_retries if max_retries is None else max(0, max_retries)
         self._retry_backoff_seconds = max(0.0, retry_backoff_seconds)
+        self._max_concurrent = max(1, settings.keitaro_max_concurrent_requests)
+        self._circuit_failure_threshold = max(1, settings.keitaro_circuit_failure_threshold)
+        self._circuit_cooldown_seconds = max(0.1, settings.keitaro_circuit_cooldown_seconds)
+        self._semaphore = asyncio.Semaphore(self._max_concurrent)
+        self._consecutive_failures = 0
+        self._circuit_opened_at: float | None = None
 
         client_kwargs: dict[str, Any] = {
             "base_url": f"{self.base_url}/admin_api/v1/",
@@ -170,7 +177,11 @@ class KeitaroClient:
             "transport": transport,
         }
         if transport is None:
-            client_kwargs["limits"] = httpx.Limits(max_connections=50, max_keepalive_connections=20)
+            # Пул httpx не шире семафора: иначе «лишние» коннекты всё равно давят upstream.
+            client_kwargs["limits"] = httpx.Limits(
+                max_connections=self._max_concurrent,
+                max_keepalive_connections=min(self._max_concurrent, 10),
+            )
         self._client = httpx.AsyncClient(**client_kwargs)
 
     async def __aenter__(self) -> KeitaroClient:
@@ -190,6 +201,42 @@ class KeitaroClient:
                 return retry_after
         return self._retry_backoff_seconds * (2**attempt)
 
+    def _raise_if_circuit_open(self) -> None:
+        """Fail-fast, пока circuit breaker открыт после серии сбоев upstream."""
+        if self._circuit_opened_at is None:
+            return
+        elapsed = time.monotonic() - self._circuit_opened_at
+        if elapsed < self._circuit_cooldown_seconds:
+            raise KeitaroError(
+                "Keitaro временно недоступен (circuit breaker), повтор позже",
+                status_code=503,
+                code="keitaro_circuit_open",
+            )
+        logger.info(
+            "Circuit breaker для %s закрывается после %.1f с охлаждения",
+            self.base_url,
+            elapsed,
+        )
+        self._circuit_opened_at = None
+        self._consecutive_failures = 0
+
+    def _record_success(self) -> None:
+        self._consecutive_failures = 0
+        self._circuit_opened_at = None
+
+    def _record_failure(self) -> None:
+        self._consecutive_failures += 1
+        if self._consecutive_failures < self._circuit_failure_threshold:
+            return
+        if self._circuit_opened_at is None:
+            logger.warning(
+                "Circuit breaker открыт для %s после %d сбоев подряд (cooldown=%.1f с)",
+                self.base_url,
+                self._consecutive_failures,
+                self._circuit_cooldown_seconds,
+            )
+        self._circuit_opened_at = time.monotonic()
+
     async def _request(
         self,
         method: str,
@@ -198,7 +245,22 @@ class KeitaroClient:
         params: dict[str, str | int] | None = None,
         json_body: dict[str, Any] | None = None,
     ) -> Any:
+        self._raise_if_circuit_open()
+        async with self._semaphore:
+            # Повторная проверка: пока ждали слот, breaker мог открыться.
+            self._raise_if_circuit_open()
+            return await self._request_with_retries(method, path, params=params, json_body=json_body)
+
+    async def _request_with_retries(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str | int] | None = None,
+        json_body: dict[str, Any] | None = None,
+    ) -> Any:
         is_idempotent_get = method.upper() == "GET"
+        # Таймауты не ретраим: длинные удержания коннектов добивают слабый стенд.
         attempts = (self._max_retries + 1) if is_idempotent_get else 1
         response: httpx.Response | None = None
 
@@ -211,18 +273,7 @@ class KeitaroClient:
                     json=json_body,
                 )
             except httpx.TimeoutException as exc:
-                if is_idempotent_get and attempt + 1 < attempts:
-                    delay = self._compute_retry_delay(attempt)
-                    logger.warning(
-                        "Таймаут при GET %s (попытка %d/%d), повтор через %.2f с: %s",
-                        path,
-                        attempt + 1,
-                        attempts,
-                        delay,
-                        exc,
-                    )
-                    await asyncio.sleep(delay)
-                    continue
+                self._record_failure()
                 raise KeitaroError("Превышено время ожидания ответа от Keitaro API", status_code=504) from exc
             except (httpx.ConnectError, httpx.RemoteProtocolError) as exc:
                 if is_idempotent_get and attempt + 1 < attempts:
@@ -237,8 +288,10 @@ class KeitaroClient:
                     )
                     await asyncio.sleep(delay)
                     continue
+                self._record_failure()
                 raise KeitaroError("Не удалось подключиться к серверу Keitaro API", status_code=502) from exc
             except httpx.RequestError as exc:
+                self._record_failure()
                 raise KeitaroError("Не удалось подключиться к серверу Keitaro API", status_code=502) from exc
 
             if is_idempotent_get and response.status_code in _RETRYABLE_STATUS_CODES and attempt + 1 < attempts:
@@ -258,6 +311,7 @@ class KeitaroClient:
         assert response is not None
 
         if response.status_code in (401, 403):
+            self._record_failure()
             raise KeitaroError(
                 "Keitaro API отклонил ключ авторизации",
                 status_code=502,
@@ -265,6 +319,8 @@ class KeitaroClient:
             )
 
         if response.is_error:
+            if response.status_code >= 500:
+                self._record_failure()
             detail = _extract_error_detail(response)
             raise KeitaroError(
                 humanize_keitaro_error_detail(detail),
@@ -273,12 +329,17 @@ class KeitaroClient:
             )
 
         if response.status_code == 204 or not response.content.strip():
+            self._record_success()
             return None
 
         try:
-            return response.json()
+            payload = response.json()
         except ValueError as exc:
+            self._record_failure()
             raise KeitaroError("Keitaro API вернул некорректный JSON", status_code=502) from exc
+
+        self._record_success()
+        return payload
 
     # --- Campaigns ---
 

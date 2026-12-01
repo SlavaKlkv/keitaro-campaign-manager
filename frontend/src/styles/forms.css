@@ -307,3 +307,54 @@ select.input {
   color: var(--muted);
 }
 
+
+.searchable-select {
+  min-width: 0;
+  flex: 1;
+}
+.searchable-select > input {
+  width: 100%;
+}
+.searchable-select .autocomplete-option {
+  overflow-wrap: anywhere;
+}
+.topbar-field.topbar-actor {
+  flex: 0 0 auto;
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+}
+.topbar-actor .searchable-select {
+  display: inline-grid;
+  flex: 0 1 auto;
+  min-width: 0;
+  width: auto;
+  font-size: 0.8125rem;
+}
+.topbar-actor .searchable-select::after {
+  content: "Имя оператора";
+  grid-area: 1 / 1;
+  padding: 0 0.625rem;
+  font: inherit;
+  white-space: pre;
+  visibility: hidden;
+  pointer-events: none;
+}
+.topbar-actor .topbar-field-input {
+  grid-area: 1 / 1;
+  width: 0;
+  min-width: 100%;
+  font: inherit;
+}
+.topbar-actor .autocomplete-list {
+  left: 0;
+  right: auto;
+  width: min(14rem, 60vw);
+}
+
+@media (max-width: 780px) {
+  .topbar-actor .searchable-select {
+    font-size: 1rem;
+  }
+}

@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { FlashAlert } from "../FlashAlert";
@@ -102,10 +103,10 @@ export function BulkDomainSwapTab({
       <div className="form-grid">
         <div className="field">
           <label htmlFor="swap-src-domain">Исходный домен</label>
-          <select
+          <SearchableSelect
             id="swap-src-domain"
             value={srcDomainId}
-            onChange={(e) => setSrcDomainId(e.target.value)}
+            onValueChange={(value) => setSrcDomainId(value)}
             disabled={!meta}
           >
             {meta?.domains.map((d) => (
@@ -113,15 +114,15 @@ export function BulkDomainSwapTab({
                 {d.name} (#{d.id})
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="field">
           <label htmlFor="swap-dst-domain">Целевой домен</label>
-          <select
+          <SearchableSelect
             id="swap-dst-domain"
             value={dstDomainId}
-            onChange={(e) => setDstDomainId(e.target.value)}
+            onValueChange={(value) => setDstDomainId(value)}
             disabled={!meta}
           >
             {meta?.domains.map((d) => (
@@ -129,7 +130,7 @@ export function BulkDomainSwapTab({
                 {d.name} (#{d.id})
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
       </div>
 

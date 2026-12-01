@@ -42,3 +42,21 @@ def test_logs_filters_pagination_export_and_actor(demo_api_client: TestClient) -
     assert actors.status_code == 200
     names = actors.json()
     assert names == ["bob", "alice"]
+
+    # Частичное совпадение по ID ресурса: «10» находит кампанию #101.
+    partial_id = demo_api_client.get("/api/v1/logs?resource_id=10&limit=20&offset=0")
+    assert partial_id.status_code == 200
+    partial_rows = partial_id.json()
+    assert len(partial_rows) >= 2
+    assert all(str(row["resource_id"]).find("10") >= 0 for row in partial_rows)
+
+    exact_id = demo_api_client.get("/api/v1/logs?resource_id=101&limit=20&offset=0")
+    assert exact_id.status_code == 200
+    assert exact_id.headers.get("X-Total-Count") == "2"
+    assert {row["resource_id"] for row in exact_id.json()} == {101}
+
+    # Нецифровой fragment игнорируется (фильтр не применяется).
+    ignored = demo_api_client.get("/api/v1/logs?resource_id=abc&limit=1&offset=0")
+    assert ignored.status_code == 200
+    assert ignored.headers.get("X-Total-Count") is not None
+    assert int(ignored.headers["X-Total-Count"]) >= 2

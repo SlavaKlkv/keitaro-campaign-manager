@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { MetaResponse, OfferUsageResponse } from "../../types";
@@ -65,10 +66,10 @@ export function BulkOfferInspectorTab({
       <div className="form-grid">
         <div className="field field-span-2">
           <label htmlFor="inspect-offer">Оффер</label>
-          <select
+          <SearchableSelect
             id="inspect-offer"
             value={inspectOfferId}
-            onChange={(e) => setInspectOfferId(e.target.value)}
+            onValueChange={(value) => setInspectOfferId(value)}
             disabled={!meta}
           >
             {meta?.offers.map((o) => (
@@ -76,7 +77,7 @@ export function BulkOfferInspectorTab({
                 #{o.id} · {o.name} ({o.state || "active"})
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
       </div>
 

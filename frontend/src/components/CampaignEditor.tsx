@@ -1,3 +1,4 @@
+import { SearchableSelect } from "./Autocomplete";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirmDialog } from "../hooks/useConfirmDialog";
 import type {
@@ -216,14 +217,14 @@ export function CampaignEditor({
 
           <div className="field">
             <label htmlFor="cmp-select">Кампания</label>
-            <select
+            <SearchableSelect
               id="cmp-select"
               disabled={
                 campaignsLoading || filteredCampaigns.length === 0 || anyPushing
               }
               value={selectedCampaignId ?? ""}
-              onChange={(e) => {
-                const nextId = e.target.value ? Number(e.target.value) : null;
+              onValueChange={(value) => {
+                const nextId = value ? Number(value) : null;
                 void workspace.confirmSelectCampaign(
                   nextId,
                   anyDirty,
@@ -255,7 +256,7 @@ export function CampaignEditor({
                   </option>
                 );
               })}
-            </select>
+            </SearchableSelect>
           </div>
 
           <div className="toolbar-toggle">

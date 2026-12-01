@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { useCampaignVersions } from "./useCampaignVersions";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
@@ -93,10 +94,10 @@ export function BulkCloneTab({
       <form className="form-grid" onSubmit={handleCloneGeos}>
         <div className="field">
           <label htmlFor="clone-cmp">Исходная кампания</label>
-          <select
+          <SearchableSelect
             id="clone-cmp"
             value={cloneCampaignId}
-            onChange={(e) => setCloneCampaignId(e.target.value)}
+            onValueChange={(value) => setCloneCampaignId(value)}
             disabled={campaigns.length === 0}
           >
             {campaigns.map((c) => (
@@ -104,7 +105,7 @@ export function BulkCloneTab({
                 #{c.id} · {c.name}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="field">

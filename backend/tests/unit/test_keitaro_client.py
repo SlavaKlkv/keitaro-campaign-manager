@@ -145,36 +145,40 @@ async def test_client_humanizes_alias_already_taken() -> None:
 
 
 async def test_client_handles_timeout() -> None:
-    """Исчерпание ретраев по таймауту GET преобразуется в KeitaroError с кодом 504."""
+    """Таймаут GET сразу даёт KeitaroError 504 без ретраев."""
+
+    attempts = 0
 
     def timeout_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
         raise httpx.ReadTimeout("timed out", request=request)
 
-    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(timeout_handler), max_retries=1) as client:
+    async with KeitaroClient(_make_settings(), transport=httpx.MockTransport(timeout_handler), max_retries=2) as client:
         with pytest.raises(KeitaroError) as exc_info:
             await client.list_campaigns()
+    assert attempts == 1
     assert exc_info.value.status_code == 504
     assert exc_info.value.code == "keitaro_timeout"
 
 
-async def test_client_retries_idempotent_get_on_timeout() -> None:
-    """Идемпотентные GET повторяются после ReadTimeout и возвращают успешный ответ."""
+async def test_client_does_not_retry_idempotent_get_on_timeout() -> None:
+    """Повтор GET после ReadTimeout запрещён — иначе слабый стенд добивается thrashing."""
     attempts = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal attempts
         attempts += 1
-        if attempts == 1:
-            raise httpx.ReadTimeout("timed out", request=request)
-        return httpx.Response(200, json=[{"id": 1, "name": "Camp 1"}])
+        raise httpx.ReadTimeout("timed out", request=request)
 
     async with KeitaroClient(
         _make_settings(), transport=httpx.MockTransport(handler), max_retries=2, retry_backoff_seconds=0.0
     ) as client:
-        result = await client.list_campaigns()
+        with pytest.raises(KeitaroError) as exc_info:
+            await client.list_campaigns()
 
-    assert attempts == 2
-    assert result == [{"id": 1, "name": "Camp 1"}]
+    assert attempts == 1
+    assert exc_info.value.status_code == 504
 
 
 async def test_client_does_not_retry_post_on_timeout() -> None:
@@ -251,3 +255,75 @@ async def test_client_does_not_retry_non_idempotent_post_on_503() -> None:
 
     assert attempts == 1
     assert exc_info.value.upstream_status == 503
+
+
+async def test_client_opens_circuit_breaker_after_timeouts() -> None:
+    """После порога таймаутов клиент fail-fast'ит без новых запросов к upstream."""
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    settings = Settings(
+        keitaro_base_url="https://keitaro.example.com",
+        keitaro_api_key=SecretStr("secret-test-key"),
+        keitaro_timeout_seconds=5.0,
+        keitaro_circuit_failure_threshold=2,
+        keitaro_circuit_cooldown_seconds=60.0,
+        _env_file=None,  # type: ignore[call-arg]
+    )
+    async with KeitaroClient(settings, transport=httpx.MockTransport(handler), max_retries=0) as client:
+        with pytest.raises(KeitaroError):
+            await client.list_campaigns()
+        with pytest.raises(KeitaroError):
+            await client.list_offers()
+        with pytest.raises(KeitaroError) as exc_info:
+            await client.list_domains()
+
+    assert attempts == 2
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.code == "keitaro_circuit_open"
+
+
+async def test_client_limits_concurrent_upstream_requests() -> None:
+    """Семафор не даёт открыть больше N параллельных запросов к Keitaro."""
+    import asyncio
+
+    in_flight = 0
+    max_in_flight = 0
+    release = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, max_in_flight
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        await release.wait()
+        in_flight -= 1
+        return httpx.Response(200, json=[{"ok": True}])
+
+    settings = Settings(
+        keitaro_base_url="https://keitaro.example.com",
+        keitaro_api_key=SecretStr("secret-test-key"),
+        keitaro_timeout_seconds=5.0,
+        keitaro_max_concurrent_requests=2,
+        keitaro_circuit_failure_threshold=50,
+        _env_file=None,  # type: ignore[call-arg]
+    )
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=[]))
+    # MockTransport синхронный — для проверки семафора используем реальный ASGI-подобный transport через route.
+    # Поэтому эмулируем задержку через патч _client.request.
+    async with KeitaroClient(settings, transport=transport, max_retries=0) as client:
+
+        async def delayed_request(*args: object, **kwargs: object) -> httpx.Response:
+            return await handler(httpx.Request("GET", "https://keitaro.example.com/admin_api/v1/campaigns"))
+
+        client._client.request = delayed_request  # type: ignore[method-assign]
+        tasks = [asyncio.create_task(client.list_campaigns()) for _ in range(5)]
+        await asyncio.sleep(0.05)
+        assert max_in_flight <= 2
+        release.set()
+        await asyncio.gather(*tasks)
+        assert max_in_flight == 2

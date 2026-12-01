@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../Autocomplete";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { api } from "../../api/client";
 import { operationStatusLabel } from "../../utils/statusLabels";
@@ -74,7 +75,7 @@ export function BulkCreateTab({
   onReloadCampaigns,
 }: BulkCreateTabProps) {
   const [bulkText, setBulkText] = useState(
-    "Offer_Test_DE, DE, 18004\nOffer_Test_ES, ES, 18005"
+    "test_lastname_campaign1, DE, 18004\ntest_lastname_campaign2, ES, 18005"
   );
   const [domainId, setDomainId] = useState<string>("");
   const [groupId, setGroupId] = useState<string>("");
@@ -191,17 +192,19 @@ export function BulkCreateTab({
             className="bulk-textarea"
             value={bulkText}
             onChange={(e) => setBulkText(e.target.value)}
-            placeholder={"Camp_DE, DE, 18004\nCamp_ES, ES, 18005"}
+            placeholder={
+              "test_lastname_campaign1, DE, 18004\ntest_lastname_campaign2, ES, 18005"
+            }
           />
         </div>
 
         <div className="field">
           <label htmlFor="bulk-domain">Домен</label>
-          <select
+          <SearchableSelect
             id="bulk-domain"
             required
             value={domainId}
-            onChange={(e) => setDomainId(e.target.value)}
+            onValueChange={(value) => setDomainId(value)}
             disabled={!meta}
           >
             {meta?.domains.map((d) => (
@@ -209,16 +212,16 @@ export function BulkCreateTab({
                 {d.name} (#{d.id})
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="field">
           <label htmlFor="bulk-group">Группа</label>
-          <select
+          <SearchableSelect
             id="bulk-group"
             required
             value={groupId}
-            onChange={(e) => setGroupId(e.target.value)}
+            onValueChange={(value) => setGroupId(value)}
             disabled={!meta}
           >
             {meta?.groups.map((g) => (
@@ -226,16 +229,16 @@ export function BulkCreateTab({
                 {g.name} (#{g.id})
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="field field-span-2">
           <label htmlFor="bulk-source">Источник трафика</label>
-          <select
+          <SearchableSelect
             id="bulk-source"
             required
             value={trafficSourceId}
-            onChange={(e) => setTrafficSourceId(e.target.value)}
+            onValueChange={(value) => setTrafficSourceId(value)}
             disabled={!meta}
           >
             {meta?.traffic_sources.map((s) => (
@@ -243,7 +246,7 @@ export function BulkCreateTab({
                 {s.name} (#{s.id})
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         {bulkError && (

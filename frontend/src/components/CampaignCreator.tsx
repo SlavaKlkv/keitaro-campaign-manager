@@ -1,3 +1,4 @@
+import { SearchableSelect } from "./Autocomplete";
 import { CampaignTemplates } from "./creator/CampaignTemplates";
 import { FlashAlert } from "./FlashAlert";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -391,11 +392,11 @@ export function CampaignCreator({
 
           <div className="field">
             <label htmlFor="cmp-domain">Домен</label>
-            <select
+            <SearchableSelect
               id="cmp-domain"
               required
               value={domainId}
-              onChange={(e) => setDomainId(e.target.value)}
+              onValueChange={(value) => setDomainId(value)}
               disabled={!meta || meta.domains.length === 0}
             >
               {!meta && <option value="">Загрузка…</option>}
@@ -404,16 +405,16 @@ export function CampaignCreator({
                   {d.name} (#{d.id})
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
 
           <div className="field">
             <label htmlFor="cmp-group">Группа</label>
-            <select
+            <SearchableSelect
               id="cmp-group"
               required
               value={groupId}
-              onChange={(e) => setGroupId(e.target.value)}
+              onValueChange={(value) => setGroupId(value)}
               disabled={!meta || meta.groups.length === 0}
             >
               {!meta && <option value="">Загрузка…</option>}
@@ -422,16 +423,16 @@ export function CampaignCreator({
                   {g.name} (#{g.id})
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
 
           <div className="field field-span-2">
             <label htmlFor="cmp-source">Источник трафика</label>
-            <select
+            <SearchableSelect
               id="cmp-source"
               required
               value={trafficSourceId}
-              onChange={(e) => setTrafficSourceId(e.target.value)}
+              onValueChange={(value) => setTrafficSourceId(value)}
               disabled={!meta || meta.traffic_sources.length === 0}
             >
               {!meta && <option value="">Загрузка…</option>}
@@ -440,7 +441,7 @@ export function CampaignCreator({
                   {s.name} (#{s.id})
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
 
           {submitError && (

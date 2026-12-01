@@ -76,9 +76,8 @@ describe("BulkOfferReplaceTab", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Предпросмотр" }));
     await screen.findByRole("button", { name: /Применить/ });
-    fireEvent.change(screen.getByLabelText("Целевой оффер"), {
-      target: { value: "3" },
-    });
+    fireEvent.focus(screen.getByLabelText("Целевой оффер"));
+    fireEvent.click(screen.getByRole("option", { name: /#3/ }));
     expect(screen.queryByRole("button", { name: /Применить/ })).toBeNull();
     expect(api.applyBulkOfferReplace).not.toHaveBeenCalled();
   });

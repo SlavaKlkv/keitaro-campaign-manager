@@ -30,10 +30,8 @@ it("применяет выбранный шаблон и сохраняет т�
   render(
     <CampaignTemplates payload={payload} onApply={onApply} onError={vi.fn()} />,
   );
-  await screen.findByRole("option", { name: "RO split" });
-  fireEvent.change(screen.getByLabelText("Шаблон кампании"), {
-    target: { value: "1" },
-  });
+  fireEvent.focus(screen.getByLabelText("Шаблон кампании"));
+  fireEvent.click(await screen.findByRole("option", { name: "RO split" }));
   expect(onApply).toHaveBeenCalledWith({ country_code: "RO" });
   fireEvent.change(
     screen.getByLabelText("Сохранить текущие настройки как шаблон"),

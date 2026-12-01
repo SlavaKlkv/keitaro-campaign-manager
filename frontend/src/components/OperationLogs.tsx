@@ -8,6 +8,7 @@ import type {
   SnapshotOfferEntry,
 } from "../types";
 import { operationStatusLabel } from "../utils/statusLabels";
+import { Autocomplete } from "./Autocomplete";
 import { Pagination, readSavedPerPage } from "./Pagination";
 
 interface OperationLogsProps {
@@ -40,6 +41,19 @@ function asSnapshotOffers(raw: unknown): SnapshotOfferEntry[] {
 
 /** Просмотр журнала операций из PostgreSQL с фильтрами, пагинацией, экспортом и откатом к снимку. */
 export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
+  const [actors, setActors] = useState<string[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .listLogActors()
+      .then((items) => {
+        if (!cancelled) setActors(items);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [logs, setLogs] = useState<OperationLogItem[]>([]);
   const [total, setTotal] = useState(0);
   // true с первого кадра, чтобы «Обновить» не выглядел активным до первой загрузки.
@@ -60,7 +74,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
 
   const buildFilters = useCallback(
     (currentPage: number): LogsQueryFilters => {
-      const parsedId = Number(resourceIdInput.trim());
+      const resourceId = resourceIdInput.trim();
       return {
         limit: perPage,
         offset: (currentPage - 1) * perPage,
@@ -68,10 +82,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         operation: operation.trim() || undefined,
         status: statusFilter || undefined,
         actor: actorFilter.trim() || undefined,
-        resourceId:
-          resourceIdInput.trim() && !Number.isNaN(parsedId) && parsedId > 0
-            ? parsedId
-            : undefined,
+        resourceId: /^\d+$/.test(resourceId) ? resourceId : undefined,
       };
     },
     [perPage, search, operation, statusFilter, actorFilter, resourceIdInput],
@@ -218,13 +229,41 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         </div>
         <div className="field">
           <label htmlFor="log-op">Тип операции</label>
-          <input
+          <select
             id="log-op"
-            type="text"
-            placeholder="stream.offers.update, campaign.create…"
             value={operation}
             onChange={(e) => setOperation(e.target.value)}
-          />
+          >
+            <option value="">Все типы операций</option>
+            {[
+              "campaign.create",
+              "campaign.update",
+              "campaign.enable",
+              "campaign.disable",
+              "stream.create",
+              "stream.update",
+              "stream.delete",
+              "stream.enable",
+              "stream.disable",
+              "stream.reorder",
+              "stream.offers.update",
+              "bulk.campaign.create",
+              "bulk.campaign.clone",
+              "bulk.campaign.enable",
+              "bulk.campaign.disable",
+              "bulk.campaign.align",
+              "bulk.stream.update",
+              "bulk.offer.replace",
+              "bulk.domain.swap",
+              "template.create",
+              "template.delete",
+              "health.notify",
+            ].map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="field">
           <label htmlFor="log-status">Статус</label>
@@ -243,23 +282,33 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
         </div>
         <div className="field">
           <label htmlFor="log-actor">Оператор (actor)</label>
-          <input
+          <Autocomplete
             id="log-actor"
-            type="text"
-            placeholder="anonymous, admin…"
             value={actorFilter}
-            onChange={(e) => setActorFilter(e.target.value)}
+            allowCustom
+            placeholder="Все операторы"
+            onValueChange={setActorFilter}
+            options={[...new Set(["anonymous", ...actors])].map((name) => ({
+              value: name,
+              label: name,
+            }))}
           />
         </div>
         <div className="field">
           <label htmlFor="log-resource-id">ID ресурса</label>
           <input
             id="log-resource-id"
-            type="number"
-            min={1}
-            placeholder="ID кампании/потока"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder="Часть ID кампании/потока"
             value={resourceIdInput}
-            onChange={(e) => setResourceIdInput(e.target.value)}
+            onChange={(e) =>
+              setResourceIdInput(e.target.value.replace(/\D/g, ""))
+            }
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleApplyFilters();
+            }}
           />
         </div>
         <div className="field" style={{ justifyContent: "flex-end" }}>
