@@ -8,6 +8,8 @@
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5.6%2B-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript 5.6+"></a>
   <a href="https://vite.dev/"><img src="https://img.shields.io/badge/Vite-7.3-646CFF?logo=vite&amp;logoColor=white" alt="Vite 7.3"></a>
   <a href="https://docs.docker.com/compose/"><img src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&amp;logoColor=white" alt="Docker Compose"></a>
+  <a href="https://github.com/SlavaKlkv/keitaro-campaign-manager/actions/workflows/ci.yml"><img src="https://github.com/SlavaKlkv/keitaro-campaign-manager/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
 </p>
 
 <p align="center">
@@ -334,7 +336,9 @@ keitaro-campaign-manager/
 │   ├── Dockerfile
 │   ├── nginx.conf
 │   └── package.json
-├── scripts/record_demo.py       # Скрипт записи демо-ролика через Playwright
+├── scripts/
+│   ├── record_demo.py           # Скрипт записи короткого демо-ролика через Playwright
+│   └── record_demo_full.py      # Скрипт записи полного демо-ролика через Playwright
 ├── .env.example                 # Хост без Docker
 ├── .env.dev.example / .env.test.example / .env.prod.example
 ├── docker-compose.yml           # PROD (base)
@@ -357,3 +361,7 @@ keitaro-campaign-manager/
 
 Компоненты страниц собирают пользовательские сценарии из предметных компонентов и hooks.
 Публичные фасады API и схем отделяют внешние импорты от внутренней структуры модулей.
+
+## Лицензия
+
+Проект распространяется под лицензией MIT — подробности см. в файле [LICENSE](LICENSE).
