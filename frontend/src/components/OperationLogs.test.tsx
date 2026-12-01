@@ -13,6 +13,7 @@ import { OperationLogs } from "./OperationLogs";
 vi.mock("../api/client", () => ({
   api: {
     listLogs: vi.fn(),
+    listLogActors: vi.fn().mockResolvedValue([]),
     exportLogs: vi.fn(),
   },
   ApiError: class ApiError extends Error {

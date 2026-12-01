@@ -188,11 +188,11 @@ export function CampaignCreator({
             )}
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-stable"
               onClick={() => onReloadMeta(true)}
-              disabled={metaLoading}
+              disabled={!meta && metaLoading}
             >
-              {metaLoading ? "Обновление…" : "Обновить справочники"}
+              Обновить справочники
             </button>
           </div>
         </div>
@@ -325,7 +325,7 @@ export function CampaignCreator({
                 type="text"
                 autoComplete="off"
                 placeholder={
-                  metaLoading
+                  !meta && metaLoading
                     ? "Загрузка офферов из Keitaro…"
                     : "Начните вводить ID или название оффера…"
                 }
@@ -354,7 +354,11 @@ export function CampaignCreator({
               {dropdownOpen && meta && (
                 <ul className="autocomplete-list" role="listbox">
                   {filteredOffers.length === 0 ? (
-                    <li className="autocomplete-empty">Офферы не найдены</li>
+                    <li className="autocomplete-empty">
+                      {offerQuery.trim()
+                        ? "Офферы не найдены"
+                        : "Список офферов пуст."}
+                    </li>
                   ) : (
                     filteredOffers.map((offer) => (
                       <li key={offer.id}>
