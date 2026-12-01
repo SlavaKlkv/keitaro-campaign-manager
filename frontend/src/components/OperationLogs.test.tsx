@@ -54,7 +54,7 @@ describe("OperationLogs empty refresh", () => {
     ).toBeTruthy();
   });
 
-  it("при обновлении без изменений не вспыхивает таблица и пишет «Обновлений нет.»", async () => {
+  it("при обновлении без изменений не вспыхивает таблица и пишет «Обновлений нет»", async () => {
     let resolveRefresh: (value: { items: []; total: number }) => void = () => {};
     const refreshPromise = new Promise<{ items: []; total: number }>(
       (resolve) => {
@@ -87,7 +87,7 @@ describe("OperationLogs empty refresh", () => {
 
     resolveRefresh({ items: [], total: 0 });
 
-    expect(await screen.findByText("Обновлений нет.")).toBeTruthy();
+    expect(await screen.findByText("Обновлений нет")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Обновить" }).textContent).toBe(
       "Обновить",
     );

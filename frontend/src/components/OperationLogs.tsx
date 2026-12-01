@@ -174,7 +174,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     const res = await loadLogs(page, { quiet: true });
     if (!res) return;
     const changed = logsPageFingerprint(res.items, res.total) !== before;
-    setRefreshNotice(changed ? "Журнал обновлён." : "Обновлений нет.");
+    setRefreshNotice(changed ? "Журнал обновлён." : "Обновлений нет");
   };
 
   // Автоскрытие статуса refresh — без FlashAlert в потоке (иначе дергается thead).
