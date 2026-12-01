@@ -346,17 +346,39 @@ def cleanup_campaign(campaign_id: int) -> None:
         print(f"Cleanup warning for #{campaign_id}: HTTP {exc.code}")
 
 
-def convert_webm_to_mp4(webm_path: Path, mp4_path: Path, trim_start: float = 0.0) -> None:
-    """Конвертирует запись Playwright WebM в MP4 (H.264, yuv420p, faststart)."""
+def convert_webm_to_mp4(
+    webm_path: Path,
+    mp4_path: Path,
+    trim_start: float = 0.0,
+    cuts: list[tuple[float, float]] | None = None,
+) -> None:
+    """Конвертирует запись Playwright WebM в MP4 (H.264, yuv420p, faststart) с вырезкой пауз."""
     mp4_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i",
-        str(webm_path),
-    ]
-    if trim_start > 0:
+    cmd = ["ffmpeg", "-y", "-i", str(webm_path)]
+
+    valid_cuts = sorted((max(trim_start, s), e) for s, e in (cuts or []) if e > max(trim_start, s))
+    if valid_cuts:
+        segments: list[tuple[float, float | None]] = []
+        cursor = trim_start
+        for start, end in valid_cuts:
+            if start > cursor + 0.05:
+                segments.append((cursor, start))
+            cursor = max(cursor, end)
+        segments.append((cursor, None))
+
+        filters: list[str] = []
+        concat_inputs: list[str] = []
+        for idx, (seg_start, seg_end) in enumerate(segments):
+            trim_expr = f"trim=start={seg_start:.2f}"
+            if seg_end is not None:
+                trim_expr += f":end={seg_end:.2f}"
+            filters.append(f"[0:v]{trim_expr},setpts=PTS-STARTPTS[v{idx}]")
+            concat_inputs.append(f"[v{idx}]")
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a=0[v]")
+        cmd.extend(["-filter_complex", ";".join(filters), "-map", "[v]"])
+    elif trim_start > 0:
         cmd.extend(["-ss", f"{trim_start:.2f}"])
+
     cmd.extend(
         [
             "-c:v",
@@ -382,6 +404,7 @@ def main() -> None:
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="kcm-demo-"))
     created_campaign_id: int | None = None
+    cuts: list[tuple[float, float]] = []
 
     try:
         with sync_playwright() as p:
@@ -497,10 +520,14 @@ def main() -> None:
             rec.click(
                 page.get_by_role("button", name="Предпросмотр"),
                 settle=0.14,
-                pause_after=0.15,
+                pause_after=0.35,
             )
+            cut_start = time.monotonic() - recording_started
             page.locator(".data-table tbody tr").first.wait_for(timeout=15000)
-            rec.pause(0.35)
+            cut_end = time.monotonic() - recording_started
+            if cut_end - cut_start > 0.25:
+                cuts.append((cut_start, cut_end))
+            rec.pause(0.45)
 
             # 5. Переключение на вкладку Журнал операций
             rec.click(
@@ -510,8 +537,8 @@ def main() -> None:
             )
             page.locator(".data-table tbody tr").first.wait_for(timeout=10000)
             rec.pause(0.25)
-            rec._wheel_by(420, step=24, wait=16)
-            rec.pause(0.50)
+            rec._wheel_by(920, step=22, wait=18)
+            rec.pause(0.65)
 
             video = page.video
             context.close()
@@ -519,7 +546,7 @@ def main() -> None:
             assert video is not None
             webm_path = Path(video.path())
 
-        convert_webm_to_mp4(webm_path, OUTPUT_MP4, trim_start=trim_start)
+        convert_webm_to_mp4(webm_path, OUTPUT_MP4, trim_start=trim_start, cuts=cuts)
         print(f"Saved screencast to {OUTPUT_MP4} ({OUTPUT_MP4.stat().st_size} bytes)")
     finally:
         if created_campaign_id is not None:
