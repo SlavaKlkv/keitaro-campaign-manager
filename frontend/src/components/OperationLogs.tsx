@@ -19,6 +19,8 @@ interface OperationLogsProps {
   onRollbackToSnapshot?: (rollback: PendingRollback) => void;
 }
 
+const FILTER_DEBOUNCE_MS = 300;
+
 function asOfferDiffList(
   details: Record<string, unknown> | null | undefined,
 ): OfferDiffEntry[] {
@@ -51,21 +53,37 @@ function logsPageFingerprint(
   return `${total}|${items.map((row) => `${row.id}:${row.status}:${row.summary}`).join(";")}`;
 }
 
+/** Типы из журнала; при пустом журнале — полный каталог подписей. */
+function mergeOperationOptions(fromJournal: string[]): string[] {
+  const ordered: string[] = [];
+  for (const name of fromJournal) {
+    const key = name.trim();
+    if (!key || ordered.includes(key)) continue;
+    ordered.push(key);
+  }
+  return ordered.length > 0 ? ordered : [...OPERATION_OPTIONS];
+}
+
 /** Просмотр журнала операций из PostgreSQL с фильтрами, пагинацией, экспортом и откатом к снимку. */
 export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [actors, setActors] = useState<string[]>([]);
+  const [operationOptions, setOperationOptions] = useState<string[]>([
+    ...OPERATION_OPTIONS,
+  ]);
   useEffect(() => {
     let cancelled = false;
-    void api
-      .listLogActors()
-      .then((items) => {
-        if (!cancelled) setActors(items);
+    void Promise.all([api.listLogActors(), api.listLogOperations()])
+      .then(([actorItems, operationItems]) => {
+        if (cancelled) return;
+        setActors(actorItems);
+        setOperationOptions(mergeOperationOptions(operationItems));
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
+
   const [logs, setLogs] = useState<OperationLogItem[]>([]);
   const [total, setTotal] = useState(0);
   // true с первого кадра, чтобы «Обновить» не выглядел активным до первой загрузки.
@@ -77,10 +95,13 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [operation, setOperation] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [actorFilter, setActorFilter] = useState("");
+  const [debouncedActor, setDebouncedActor] = useState("");
   const [resourceIdInput, setResourceIdInput] = useState("");
+  const [debouncedResourceId, setDebouncedResourceId] = useState("");
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(() =>
     readSavedPerPage("logsPerPage", 20),
@@ -90,12 +111,48 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   // Без setState на быстром refresh — иначе кнопка/фильтры перерисовываются.
   const loadingRef = useRef(true);
 
-  const hasActiveFilters = Boolean(
+  // Если выбранный тип пропал из журнала — сбрасываем фильтр.
+  useEffect(() => {
+    if (operation && !operationOptions.includes(operation)) {
+      setOperation("");
+    }
+  }, [operation, operationOptions]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, FILTER_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedActor(actorFilter.trim());
+    }, FILTER_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [actorFilter]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedResourceId(resourceIdInput.trim());
+    }, FILTER_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [resourceIdInput]);
+
+  // Черновик полей — чтобы «Сбросить» был доступен сразу при вводе, до debounce.
+  const hasDraftFilters = Boolean(
     search.trim() ||
       operation.trim() ||
       statusFilter ||
       actorFilter.trim() ||
       resourceIdInput.trim(),
+  );
+  const hasActiveFilters = Boolean(
+    debouncedSearch ||
+      operation.trim() ||
+      statusFilter ||
+      debouncedActor ||
+      debouncedResourceId,
   );
   const emptyStateMessage = hasActiveFilters
     ? "Записей по текущим фильтрам нет."
@@ -105,18 +162,26 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
 
   const buildFilters = useCallback(
     (currentPage: number): LogsQueryFilters => {
-      const resourceId = resourceIdInput.trim();
       return {
         limit: perPage,
         offset: (currentPage - 1) * perPage,
-        search: search.trim() || undefined,
+        search: debouncedSearch || undefined,
         operation: operation.trim() || undefined,
         status: statusFilter || undefined,
-        actor: actorFilter.trim() || undefined,
-        resourceId: /^\d+$/.test(resourceId) ? resourceId : undefined,
+        actor: debouncedActor || undefined,
+        resourceId: /^\d+$/.test(debouncedResourceId)
+          ? debouncedResourceId
+          : undefined,
       };
     },
-    [perPage, search, operation, statusFilter, actorFilter, resourceIdInput],
+    [
+      perPage,
+      debouncedSearch,
+      operation,
+      statusFilter,
+      debouncedActor,
+      debouncedResourceId,
+    ],
   );
 
   const logsRequest = useRef(0);
@@ -184,21 +249,31 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     return () => window.clearTimeout(timer);
   }, [refreshNotice]);
 
+  // Смена фильтров — сразу с первой страницы.
+  useEffect(() => {
+    setPage(1);
+  }, [
+    debouncedSearch,
+    operation,
+    statusFilter,
+    debouncedActor,
+    debouncedResourceId,
+    perPage,
+  ]);
+
   useEffect(() => {
     void loadLogs(page);
   }, [loadLogs, page]);
 
-  const handleApplyFilters = () => {
-    setPage(1);
-    void loadLogs(1);
-  };
-
   const handleResetFilters = () => {
     setSearch("");
+    setDebouncedSearch("");
     setOperation("");
     setStatusFilter("");
     setActorFilter("");
+    setDebouncedActor("");
     setResourceIdInput("");
+    setDebouncedResourceId("");
     setPage(1);
   };
 
@@ -298,9 +373,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             placeholder="Например: Geo, 18001, PUSH…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleApplyFilters();
-            }}
+            disabled={blockFilters}
           />
         </div>
         <div className="field">
@@ -309,9 +382,10 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             id="log-op"
             value={operation}
             onChange={(e) => setOperation(e.target.value)}
+            disabled={blockFilters}
           >
             <option value="">Все типы операций</option>
-            {OPERATION_OPTIONS.map((name) => (
+            {operationOptions.map((name) => (
               <option key={name} value={name}>
                 {operationLabel(name)}
               </option>
@@ -323,10 +397,8 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           <select
             id="log-status"
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            disabled={blockFilters}
           >
             <option value="">Все статусы</option>
             <option value="success">success</option>
@@ -340,6 +412,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             value={actorFilter}
             allowCustom
             placeholder="Все операторы"
+            disabled={blockFilters}
             onValueChange={setActorFilter}
             options={[...new Set(["anonymous", ...actors])].map((name) => ({
               value: name,
@@ -359,26 +432,16 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             onChange={(e) =>
               setResourceIdInput(e.target.value.replace(/\D/g, ""))
             }
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleApplyFilters();
-            }}
+            disabled={blockFilters}
           />
         </div>
         <div className="field" style={{ justifyContent: "flex-end" }}>
           <div className="btn-row">
             <button
               type="button"
-              className="btn btn-primary"
-              onClick={handleApplyFilters}
-              disabled={blockFilters}
-            >
-              Применить
-            </button>
-            <button
-              type="button"
               className="btn btn-secondary"
               onClick={handleResetFilters}
-              disabled={blockFilters}
+              disabled={blockFilters || !hasDraftFilters}
             >
               Сбросить
             </button>

@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
@@ -13,6 +14,9 @@ vi.mock("../api/client", () => ({
   api: {
     listLogs: vi.fn(),
     listLogActors: vi.fn().mockResolvedValue([]),
+    listLogOperations: vi
+      .fn()
+      .mockResolvedValue(["campaign.create", "stream.update"]),
     exportLogs: vi.fn(),
   },
   ApiError: class ApiError extends Error {
@@ -26,10 +30,16 @@ vi.mock("../api/client", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 beforeEach(() => {
   vi.mocked(api.listLogs).mockResolvedValue({ items: [], total: 0 });
+  vi.mocked(api.listLogActors).mockResolvedValue([]);
+  vi.mocked(api.listLogOperations).mockResolvedValue([
+    "campaign.create",
+    "stream.update",
+  ]);
 });
 
 describe("OperationLogs empty refresh", () => {
@@ -40,18 +50,37 @@ describe("OperationLogs empty refresh", () => {
     expect(screen.queryByRole("columnheader", { name: "ID" })).toBeNull();
   });
 
-  it("при пустой выдаче с фильтрами показывает сообщение про фильтры", async () => {
+  it("при пустой выдаче с фильтрами сразу показывает сообщение про фильтры", async () => {
     render(<OperationLogs />);
     await screen.findByText("Журнал пуст.");
 
     fireEvent.change(screen.getByLabelText("Поиск (описание / операция)"), {
       target: { value: "zzz_missing" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Применить" }));
 
     expect(
-      await screen.findByText("Записей по текущим фильтрам нет."),
+      await screen.findByText("Записей по текущим фильтрам нет.", undefined, {
+        timeout: 1500,
+      }),
     ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Применить" })).toBeNull();
+  });
+
+  it("смена типа операции сразу запрашивает журнал без кнопки «Применить»", async () => {
+    render(<OperationLogs />);
+    await screen.findByText("Журнал пуст.");
+    vi.mocked(api.listLogs).mockClear();
+
+    fireEvent.change(screen.getByLabelText("Тип операции"), {
+      target: { value: "stream.update" },
+    });
+
+    await waitFor(() => {
+      expect(api.listLogs).toHaveBeenCalled();
+    });
+    const lastCall = vi.mocked(api.listLogs).mock.calls.at(-1)?.[0];
+    expect(lastCall).toMatchObject({ operation: "stream.update" });
+    expect(screen.queryByRole("button", { name: "Применить" })).toBeNull();
   });
 
   it("при обновлении без изменений не вспыхивает таблица и пишет «Обновлений нет»", async () => {
@@ -135,15 +164,20 @@ describe("OperationLogs empty refresh", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("в фильтре операций показывает человекочитаемые подписи и Autocomplete оператора", async () => {
+  it("в фильтре операций показывает типы из журнала и Autocomplete оператора", async () => {
     render(<OperationLogs />);
     await screen.findByText("Журнал пуст.");
 
-    const opSelect = screen.getByLabelText("Тип операции") as HTMLSelectElement;
-    const labels = [...opSelect.options].map((o) => o.textContent);
-    expect(labels).toContain("Создать кампанию");
-    expect(labels).toContain("Офферы потока");
-    expect(labels).not.toContain("campaign.create");
+    await waitFor(() => {
+      const opSelect = screen.getByLabelText(
+        "Тип операции",
+      ) as HTMLSelectElement;
+      const labels = [...opSelect.options].map((o) => o.textContent);
+      expect(labels).toContain("Создать кампанию");
+      expect(labels).toContain("Обновить поток");
+      expect(labels).not.toContain("Создать поток");
+      expect(labels).not.toContain("campaign.create");
+    });
 
     expect(screen.getByPlaceholderText("Все операторы")).toBeTruthy();
     expect(
