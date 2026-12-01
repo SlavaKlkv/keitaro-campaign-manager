@@ -150,4 +150,35 @@ describe("OperationLogs empty refresh", () => {
       screen.getByPlaceholderText("Часть ID кампании/потока"),
     ).toBeTruthy();
   });
+
+  it("при смене страницы пагинации поднимает к началу списка", async () => {
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
+    const row = {
+      id: 1,
+      created_at: "2026-12-01T08:00:00Z",
+      actor: "anonymous",
+      operation: "campaign.create",
+      resource_type: "campaign",
+      resource_id: 10,
+      status: "success",
+      summary: "Кампания создана",
+      details: null,
+    };
+    vi.mocked(api.listLogs).mockResolvedValue({
+      items: [row],
+      total: 40,
+    });
+
+    render(<OperationLogs />);
+    expect(await screen.findByText("Кампания создана")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Страница 2" }));
+
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "start",
+      behavior: "smooth",
+    });
+  });
 });

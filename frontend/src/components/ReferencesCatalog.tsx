@@ -142,7 +142,8 @@ export function ReferencesCatalog({
 
   const handlePageChange = (nextPage: number) => {
     setPage(nextPage);
-    cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    // К началу списка: nearest не поднимает, если низ карточки уже в кадре.
+    cardRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
 
   const handlePerPageChange = (nextPerPage: number) => {
@@ -157,7 +158,7 @@ export function ReferencesCatalog({
 
   return (
     <div className="stack">
-      <section ref={cardRef} className="card">
+      <section ref={cardRef} className="card card-scroll-anchor">
         <div className="card-head">
           <div>
             <p className="eyebrow">Только чтение</p>
