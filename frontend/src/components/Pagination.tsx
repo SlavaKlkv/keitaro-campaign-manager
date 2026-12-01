@@ -16,23 +16,46 @@ export function readSavedPerPage(
   }
 }
 
-export function buildPaginationPages(
+export type PaginationItem =
+  | { type: "page"; page: number }
+  | { type: "edge"; page: number }
+  | { type: "current"; page: number }
+  | { type: "prev"; page: number }
+  | { type: "next"; page: number };
+
+function pageItems(current: number, total: number): PaginationItem[] {
+  return Array.from({ length: total }, (_, index) => {
+    const n = index + 1;
+    return n === current
+      ? { type: "current" as const, page: n }
+      : { type: "page" as const, page: n };
+  });
+}
+
+/**
+ * Полоса пагинации.
+ * 1–5 — все номера;
+ * 6+ — всегда ровно 5: [|<] [<] [C/ввод] [>] [>|].
+ * Подсветка только у цифры в центре (в т.ч. 1 и T); стрелки/skip не подсвечиваем.
+ */
+export function buildPaginationItems(
   current: number,
   total: number,
-): Array<number | "..."> {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, index) => index + 1);
+): PaginationItem[] {
+  if (total <= 0) return [];
+  const page = Math.min(Math.max(1, current), total);
+
+  if (total <= 5) {
+    return pageItems(page, total);
   }
-  const pages: Array<number | "..."> = [1];
-  const left = Math.max(2, current - 1);
-  const right = Math.min(total - 1, current + 1);
-  if (left > 2) pages.push("...");
-  for (let page = left; page <= right; page += 1) {
-    pages.push(page);
-  }
-  if (right < total - 1) pages.push("...");
-  pages.push(total);
-  return pages;
+
+  return [
+    { type: "edge", page: 1 },
+    { type: "prev", page: page - 1 },
+    { type: "current", page },
+    { type: "next", page: page + 1 },
+    { type: "edge", page: total },
+  ];
 }
 
 export interface PaginationProps {
@@ -47,7 +70,7 @@ export interface PaginationProps {
   perPageAriaLabel?: string;
 }
 
-/** Панель пагинации с номерами страниц, кнопками Назад/Вперёд и выбором количества записей на странице. */
+/** Панель пагинации с номерами страниц, шевронами prev/next у текущей и выбором количества записей. */
 export function Pagination({
   totalItems,
   page,
@@ -67,7 +90,7 @@ export function Pagination({
   const safePage = Math.min(Math.max(1, page), totalPages);
   const from = (safePage - 1) * perPage + 1;
   const to = Math.min(totalItems, safePage * perPage);
-  const pages = buildPaginationPages(safePage, totalPages);
+  const items = buildPaginationItems(safePage, totalPages);
 
   const goToPage = (nextPage: number) => {
     if (
@@ -87,61 +110,74 @@ export function Pagination({
         Показаны {from}–{to} из {totalItems}
       </p>
       <div className="pagination-controls">
-        <button
-          type="button"
-          className="pagination-link"
-          disabled={disabled || safePage <= 1}
-          onClick={() => goToPage(safePage - 1)}
-        >
-          Назад
-        </button>
         <div className="pagination-pages">
-          {pages.map((item, index) => {
-            if (item === "...") {
+          {items.map((item, index) => {
+            if (item.type === "current") {
               return (
                 <PageJump
-                  key={`ellipsis-${index}`}
-                  page={safePage}
-                  totalPages={totalPages}
-                  disabled={disabled}
-                  onPageChange={goToPage}
-                />
-              );
-            }
-            if (item === safePage) {
-              return (
-                <PageJump
-                  key={item}
-                  page={safePage}
+                  key={`current-${index}`}
+                  page={item.page}
                   totalPages={totalPages}
                   disabled={disabled}
                   onPageChange={goToPage}
                   current
-                  editable={!pages.includes("...")}
+                  editable
                 />
+              );
+            }
+            if (item.type === "prev" || item.type === "next") {
+              const atEdge =
+                item.type === "prev" ? safePage <= 1 : safePage >= totalPages;
+              return (
+                <button
+                  key={`${item.type}-${index}`}
+                  type="button"
+                  className="pagination-page"
+                  disabled={disabled || atEdge}
+                  aria-label={
+                    item.type === "prev"
+                      ? "Предыдущая страница"
+                      : "Следующая страница"
+                  }
+                  onClick={() => goToPage(item.page)}
+                >
+                  <PaginationChevron
+                    direction={item.type === "prev" ? "prev" : "next"}
+                  />
+                </button>
+              );
+            }
+            if (item.type === "edge") {
+              const isFirst = item.page === 1;
+              return (
+                <button
+                  key={`edge-${item.page}-${index}`}
+                  type="button"
+                  className="pagination-page"
+                  disabled={disabled || item.page === safePage}
+                  aria-label={
+                    isFirst ? "Первая страница" : "Последняя страница"
+                  }
+                  onClick={() => goToPage(item.page)}
+                >
+                  <PaginationSkipIcon direction={isFirst ? "first" : "last"} />
+                </button>
               );
             }
             return (
               <button
-                key={item}
+                key={`page-${item.page}-${index}`}
                 type="button"
                 className="pagination-page"
-                disabled={disabled}
-                onClick={() => goToPage(item)}
+                disabled={disabled || item.page === safePage}
+                aria-label={`Страница ${item.page}`}
+                onClick={() => goToPage(item.page)}
               >
-                {item}
+                {item.page}
               </button>
             );
           })}
         </div>
-        <button
-          type="button"
-          className="pagination-link"
-          disabled={disabled || safePage >= totalPages}
-          onClick={() => goToPage(safePage + 1)}
-        >
-          Вперёд
-        </button>
       </div>
       <label className="pagination-per-page">
         На странице
@@ -166,6 +202,57 @@ export function Pagination({
   );
 }
 
+function PaginationChevron({ direction }: { direction: "prev" | "next" }) {
+  return (
+    <svg
+      className="pagination-chevron"
+      viewBox="0 0 8 12"
+      aria-hidden="true"
+    >
+      <path
+        d={direction === "prev" ? "M6.5 1 1.5 6l5 5" : "M1.5 1 6.5 6l-5 5"}
+      />
+    </svg>
+  );
+}
+
+function PaginationSkipIcon({ direction }: { direction: "first" | "last" }) {
+  return (
+    <svg
+      className="pagination-skip"
+      viewBox="0 0 12 12"
+      aria-hidden="true"
+    >
+      {direction === "first" ? (
+        <>
+          <path d="M2 1.5v9" />
+          <path d="M10.5 1 5.5 6l5 5" />
+        </>
+      ) : (
+        <>
+          <path d="M1.5 1 6.5 6l-5 5" />
+          <path d="M10 1.5v9" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Только цифры, не длиннее maxDigits; ведущий 0 заменяется следующей цифрой. */
+export function sanitizePaginationPageInput(
+  raw: string,
+  maxDigits: number,
+): string {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length > 1 && digits.startsWith("0")) {
+    digits = digits.replace(/^0+/, "") || "0";
+  }
+  if (maxDigits > 0 && digits.length > maxDigits) {
+    digits = digits.slice(0, maxDigits);
+  }
+  return digits;
+}
+
 function PageJump({
   page,
   totalPages,
@@ -187,6 +274,7 @@ function PageJump({
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelledRef = useRef(false);
   const committedRef = useRef(false);
+  const maxDigits = String(Math.max(1, totalPages)).length;
 
   const close = (restoreFocus = true) => {
     setEditing(false);
@@ -206,9 +294,10 @@ function PageJump({
     { reportInvalid }: { reportInvalid: boolean },
   ): boolean => {
     if (committedRef.current) return true;
-    const value = input.value.trim();
+    const value = sanitizePaginationPageInput(input.value.trim(), maxDigits);
     const next = Number(value);
     if (
+      value === "" ||
       !/^\d+$/.test(value) ||
       !Number.isSafeInteger(next) ||
       next < 1 ||
@@ -248,13 +337,45 @@ function PageJump({
           inputMode="numeric"
           enterKeyHint="go"
           pattern="[0-9]*"
+          maxLength={maxDigits}
           aria-label={`Номер страницы от 1 до ${totalPages}`}
           title={`Введите номер от 1 до ${totalPages} и нажмите Enter или кнопку перехода`}
-          defaultValue={current ? page : ""}
+          defaultValue={current || editable ? String(page) : ""}
           placeholder="№"
           autoFocus
+          style={{ width: `${Math.max(2.5, maxDigits + 1.25)}ch` }}
           onFocus={(event) => event.currentTarget.select()}
-          onChange={(event) => event.currentTarget.setCustomValidity("")}
+          onChange={(event) => {
+            const input = event.currentTarget;
+            input.setCustomValidity("");
+            const next = sanitizePaginationPageInput(input.value, maxDigits);
+            if (input.value !== next) {
+              input.value = next;
+            }
+          }}
+          onBeforeInput={(event) => {
+            const native = event.nativeEvent as InputEvent;
+            const data = native.data;
+            if (data == null || data === "") return;
+            if (/\D/.test(data)) {
+              event.preventDefault();
+              return;
+            }
+            const input = event.currentTarget;
+            if (
+              input.value === "0" &&
+              input.selectionStart === input.selectionEnd &&
+              (input.selectionStart ?? 0) >= 1
+            ) {
+              event.preventDefault();
+              input.value = sanitizePaginationPageInput(
+                data,
+                maxDigits,
+              );
+              input.setSelectionRange(input.value.length, input.value.length);
+              input.setCustomValidity("");
+            }
+          }}
           onBlur={(event) => {
             if (formRef.current?.contains(event.relatedTarget as Node)) {
               return;
@@ -275,11 +396,17 @@ function PageJump({
         <button
           type="submit"
           className="pagination-jump-submit"
-          aria-label="Перейти к странице"
-          title="Перейти к странице"
+          aria-label="Подтвердить номер страницы"
+          title="Подтвердить"
           onMouseDown={(event) => event.preventDefault()}
         >
-          →
+          <svg
+            className="pagination-jump-check"
+            viewBox="0 0 12 10"
+            aria-hidden="true"
+          >
+            <path d="M1.5 5.2 4.6 8.3 10.5 1.5" />
+          </svg>
         </button>
       </form>
     );
@@ -300,11 +427,13 @@ function PageJump({
       className={
         current
           ? "pagination-page active pagination-page-editable"
-          : "pagination-ellipsis pagination-jump-trigger"
+          : editable
+            ? "pagination-page pagination-page-editable"
+            : "pagination-ellipsis pagination-jump-trigger"
       }
       aria-current={current ? "page" : undefined}
       aria-label={
-        current
+        current || editable
           ? `Страница ${page}. Ввести номер страницы`
           : "Ввести номер страницы"
       }
@@ -312,7 +441,7 @@ function PageJump({
       disabled={disabled}
       onClick={startEditing}
     >
-      {current ? page : "…"}
+      {current || editable ? page : "…"}
     </button>
   );
 }
