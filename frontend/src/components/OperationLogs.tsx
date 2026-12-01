@@ -43,6 +43,14 @@ function asSnapshotOffers(raw: unknown): SnapshotOfferEntry[] {
   );
 }
 
+/** Снимок страницы журнала — чтобы отличить «обновилось» от «без изменений». */
+function logsPageFingerprint(
+  items: OperationLogItem[],
+  total: number,
+): string {
+  return `${total}|${items.map((row) => `${row.id}:${row.status}:${row.summary}`).join(";")}`;
+}
+
 /** Просмотр журнала операций из PostgreSQL с фильтрами, пагинацией, экспортом и откатом к снимку. */
 export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   const [actors, setActors] = useState<string[]>([]);
@@ -65,7 +73,6 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   // После первого ответа API — чтобы при refresh пустого журнала не вспыхивала таблица.
   const [hasLoaded, setHasLoaded] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
 
@@ -129,7 +136,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     async (
       targetPage = page,
       options?: { quiet?: boolean },
-    ): Promise<boolean> => {
+    ): Promise<{ items: OperationLogItem[]; total: number } | null> => {
       const request = ++logsRequest.current;
       // quiet: повторный refresh без вспышки таблицы/фильтров.
       const quiet = options?.quiet === true && hasLoadedRef.current;
@@ -138,18 +145,18 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
       setError(null);
       try {
         const res = await api.listLogs(buildFilters(targetPage));
-        if (request !== logsRequest.current) return false;
+        if (request !== logsRequest.current) return null;
         setLogs(res.items);
         setTotal(res.total);
         markLoaded();
-        return true;
+        return res;
       } catch (err) {
-        if (request !== logsRequest.current) return false;
+        if (request !== logsRequest.current) return null;
         markLoaded();
         setError(
           err instanceof ApiError ? err.message : "Не удалось загрузить журнал",
         );
-        return false;
+        return null;
       } finally {
         if (request === logsRequest.current) {
           loadingRef.current = false;
@@ -161,14 +168,13 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   );
 
   const handleRefresh = async () => {
-    if (loadingRef.current || refreshing) return;
-    setRefreshing(true);
+    if (loadingRef.current) return;
     setRefreshNotice(null);
-    const ok = await loadLogs(page, { quiet: true });
-    setRefreshing(false);
-    if (ok) {
-      setRefreshNotice("Журнал обновлён.");
-    }
+    const before = logsPageFingerprint(logs, total);
+    const res = await loadLogs(page, { quiet: true });
+    if (!res) return;
+    const changed = logsPageFingerprint(res.items, res.total) !== before;
+    setRefreshNotice(changed ? "Журнал обновлён." : "Обновлений нет.");
   };
 
   useEffect(() => {
@@ -252,10 +258,9 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             type="button"
             className="btn btn-secondary btn-stable"
             onClick={() => void handleRefresh()}
-            disabled={blockFilters || refreshing}
-            aria-busy={refreshing}
+            disabled={blockFilters}
           >
-            {refreshing ? "Обновление…" : "Обновить"}
+            Обновить
           </button>
         </div>
       </div>
