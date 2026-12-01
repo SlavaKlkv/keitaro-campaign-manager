@@ -18,8 +18,8 @@ export function readSavedPerPage(
 
 export type PaginationItem =
   | { type: "page"; page: number }
-  | { type: "edge"; page: number; current?: boolean }
-  | { type: "current"; page: number; highlighted?: boolean }
+  | { type: "edge"; page: number }
+  | { type: "current"; page: number }
   | { type: "prev"; page: number }
   | { type: "next"; page: number };
 
@@ -35,9 +35,8 @@ function pageItems(current: number, total: number): PaginationItem[] {
 /**
  * Полоса пагинации.
  * 1–5 — все номера;
- * 6+ — всегда ровно 5: [первая] [<] [C/ввод] [>] [последняя].
- * Края — слова «первая»/«последняя»; в центре только внутренние
- * страницы (2…T-1), не первая и не последняя.
+ * 6+ — всегда ровно 5: [|<] [<] [C/ввод] [>] [>|].
+ * Подсветка только у цифры в центре (в т.ч. 1 и T); стрелки/skip не подсвечиваем.
  */
 export function buildPaginationItems(
   current: number,
@@ -50,20 +49,12 @@ export function buildPaginationItems(
     return pageItems(page, total);
   }
 
-  const onFirst = page <= 1;
-  const onLast = page >= total;
-  const centerPage = onFirst ? 2 : onLast ? total - 1 : page;
-
   return [
-    { type: "edge", page: 1, current: onFirst },
+    { type: "edge", page: 1 },
     { type: "prev", page: page - 1 },
-    {
-      type: "current",
-      page: centerPage,
-      highlighted: !onFirst && !onLast,
-    },
+    { type: "current", page },
     { type: "next", page: page + 1 },
-    { type: "edge", page: total, current: onLast },
+    { type: "edge", page: total },
   ];
 }
 
@@ -122,7 +113,6 @@ export function Pagination({
         <div className="pagination-pages">
           {items.map((item, index) => {
             if (item.type === "current") {
-              const highlighted = item.highlighted !== false;
               return (
                 <PageJump
                   key={`current-${index}`}
@@ -130,7 +120,7 @@ export function Pagination({
                   totalPages={totalPages}
                   disabled={disabled}
                   onPageChange={goToPage}
-                  current={highlighted}
+                  current
                   editable
                 />
               );
@@ -163,19 +153,14 @@ export function Pagination({
                 <button
                   key={`edge-${item.page}-${index}`}
                   type="button"
-                  className={
-                    item.current
-                      ? "pagination-edge active"
-                      : "pagination-edge"
-                  }
-                  aria-current={item.current ? "page" : undefined}
-                  disabled={disabled || item.current}
+                  className="pagination-page"
+                  disabled={disabled || item.page === safePage}
                   aria-label={
                     isFirst ? "Первая страница" : "Последняя страница"
                   }
                   onClick={() => goToPage(item.page)}
                 >
-                  {isFirst ? "первая" : "последняя"}
+                  <PaginationSkipIcon direction={isFirst ? "first" : "last"} />
                 </button>
               );
             }
@@ -231,6 +216,43 @@ function PaginationChevron({ direction }: { direction: "prev" | "next" }) {
   );
 }
 
+function PaginationSkipIcon({ direction }: { direction: "first" | "last" }) {
+  return (
+    <svg
+      className="pagination-skip"
+      viewBox="0 0 12 12"
+      aria-hidden="true"
+    >
+      {direction === "first" ? (
+        <>
+          <path d="M2 1.5v9" />
+          <path d="M10.5 1 5.5 6l5 5" />
+        </>
+      ) : (
+        <>
+          <path d="M1.5 1 6.5 6l-5 5" />
+          <path d="M10 1.5v9" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Только цифры, не длиннее maxDigits; ведущий 0 заменяется следующей цифрой. */
+export function sanitizePaginationPageInput(
+  raw: string,
+  maxDigits: number,
+): string {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length > 1 && digits.startsWith("0")) {
+    digits = digits.replace(/^0+/, "") || "0";
+  }
+  if (maxDigits > 0 && digits.length > maxDigits) {
+    digits = digits.slice(0, maxDigits);
+  }
+  return digits;
+}
+
 function PageJump({
   page,
   totalPages,
@@ -252,6 +274,7 @@ function PageJump({
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelledRef = useRef(false);
   const committedRef = useRef(false);
+  const maxDigits = String(Math.max(1, totalPages)).length;
 
   const close = (restoreFocus = true) => {
     setEditing(false);
@@ -271,9 +294,10 @@ function PageJump({
     { reportInvalid }: { reportInvalid: boolean },
   ): boolean => {
     if (committedRef.current) return true;
-    const value = input.value.trim();
+    const value = sanitizePaginationPageInput(input.value.trim(), maxDigits);
     const next = Number(value);
     if (
+      value === "" ||
       !/^\d+$/.test(value) ||
       !Number.isSafeInteger(next) ||
       next < 1 ||
@@ -313,13 +337,45 @@ function PageJump({
           inputMode="numeric"
           enterKeyHint="go"
           pattern="[0-9]*"
+          maxLength={maxDigits}
           aria-label={`Номер страницы от 1 до ${totalPages}`}
           title={`Введите номер от 1 до ${totalPages} и нажмите Enter или кнопку перехода`}
           defaultValue={current || editable ? String(page) : ""}
           placeholder="№"
           autoFocus
+          style={{ width: `${Math.max(2.5, maxDigits + 1.25)}ch` }}
           onFocus={(event) => event.currentTarget.select()}
-          onChange={(event) => event.currentTarget.setCustomValidity("")}
+          onChange={(event) => {
+            const input = event.currentTarget;
+            input.setCustomValidity("");
+            const next = sanitizePaginationPageInput(input.value, maxDigits);
+            if (input.value !== next) {
+              input.value = next;
+            }
+          }}
+          onBeforeInput={(event) => {
+            const native = event.nativeEvent as InputEvent;
+            const data = native.data;
+            if (data == null || data === "") return;
+            if (/\D/.test(data)) {
+              event.preventDefault();
+              return;
+            }
+            const input = event.currentTarget;
+            if (
+              input.value === "0" &&
+              input.selectionStart === input.selectionEnd &&
+              (input.selectionStart ?? 0) >= 1
+            ) {
+              event.preventDefault();
+              input.value = sanitizePaginationPageInput(
+                data,
+                maxDigits,
+              );
+              input.setSelectionRange(input.value.length, input.value.length);
+              input.setCustomValidity("");
+            }
+          }}
           onBlur={(event) => {
             if (formRef.current?.contains(event.relatedTarget as Node)) {
               return;

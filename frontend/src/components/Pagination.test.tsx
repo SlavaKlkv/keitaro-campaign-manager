@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildPaginationItems,
+  sanitizePaginationPageInput,
   type PaginationItem,
   Pagination,
 } from "./Pagination";
@@ -14,7 +15,7 @@ afterEach(() => {
 function itemLabels(items: PaginationItem[]): Array<number | string> {
   return items.map((item) => {
     if (item.type === "edge") {
-      return item.page === 1 ? "первая" : "последняя";
+      return item.page === 1 ? "|<" : ">|";
     }
     if (item.type === "page" || item.type === "current") {
       return item.page;
@@ -61,41 +62,41 @@ describe("buildPaginationItems", () => {
     }
   });
 
-  it("6+: края — слова, центр — только 2…T-1", () => {
+  it("6+: края — skip-иконки, в центре любая текущая цифра", () => {
     expect(itemLabels(buildPaginationItems(1, 6))).toEqual([
-      "первая",
+      "|<",
       "<",
-      2,
+      1,
       ">",
-      "последняя",
+      ">|",
     ]);
     expect(itemLabels(buildPaginationItems(3, 6))).toEqual([
-      "первая",
+      "|<",
       "<",
       3,
       ">",
-      "последняя",
+      ">|",
     ]);
     expect(itemLabels(buildPaginationItems(6, 6))).toEqual([
-      "первая",
+      "|<",
       "<",
-      5,
+      6,
       ">",
-      "последняя",
+      ">|",
     ]);
     expect(itemLabels(buildPaginationItems(4, 7))).toEqual([
-      "первая",
+      "|<",
       "<",
       4,
       ">",
-      "последняя",
+      ">|",
     ]);
     expect(itemLabels(buildPaginationItems(8, 15))).toEqual([
-      "первая",
+      "|<",
       "<",
       8,
       ">",
-      "последняя",
+      ">|",
     ]);
   });
 });
@@ -121,7 +122,7 @@ describe("Pagination arrows", () => {
     ).toBeNull();
   });
 
-  it("6+: края — надписи первая/последняя, стрелки вокруг центра", () => {
+  it("6+: края — skip к первой/последней, стрелки вокруг центра", () => {
     const onPageChange = vi.fn();
     render(
       <Pagination
@@ -154,7 +155,38 @@ describe("Pagination arrows", () => {
   });
 });
 
+describe("sanitizePaginationPageInput", () => {
+  it("оставляет только цифры и режет по длине max страницы", () => {
+    expect(sanitizePaginationPageInput("12a3", 2)).toBe("12");
+    expect(sanitizePaginationPageInput("9999", 2)).toBe("99");
+    expect(sanitizePaginationPageInput("15", 2)).toBe("15");
+  });
+
+  it("заменяет ведущий 0 следующей цифрой", () => {
+    expect(sanitizePaginationPageInput("05", 2)).toBe("5");
+    expect(sanitizePaginationPageInput("0", 2)).toBe("0");
+    expect(sanitizePaginationPageInput("007", 3)).toBe("7");
+  });
+});
+
 describe("Pagination PageJump", () => {
+  it("ограничивает длину ввода числом знаков totalPages", () => {
+    const { input } = openPageJump(2, 150, 10); // 15 страниц → 2 знака
+    expect(input.maxLength).toBe(2);
+    fireEvent.change(input, { target: { value: "999" } });
+    expect(input.value).toBe("99");
+  });
+
+  it("не даёт вводить нецифровые символы и заменяет 0", () => {
+    const { input } = openPageJump(2, 150, 10);
+    fireEvent.change(input, { target: { value: "1a2" } });
+    expect(input.value).toBe("12");
+    fireEvent.change(input, { target: { value: "0" } });
+    expect(input.value).toBe("0");
+    fireEvent.change(input, { target: { value: "05" } });
+    expect(input.value).toBe("5");
+  });
+
   it("подтверждает ввод по Enter", () => {
     const { onPageChange, input } = openPageJump();
     fireEvent.change(input, { target: { value: "5" } });

@@ -10,7 +10,7 @@ function formatItems(items: PaginationItem[]): string {
   return items
     .map((item) => {
       if (item.type === "edge") {
-        return item.page === 1 ? "первая" : "последняя";
+        return item.page === 1 ? "|<" : ">|";
       }
       if (item.type === "page" || item.type === "current") {
         return String(item.page);
@@ -40,7 +40,7 @@ export function PaginationLab() {
   const phase =
     safeTotal <= 5
       ? `1–5: все номера (${safeTotal})`
-      : "6+: первая < 2…T-1/ввод > последняя (ровно 5)";
+      : "6+: |< < C/ввод > >| (ровно 5, подсветка только цифры)";
 
   return (
     <div className="app-shell">
