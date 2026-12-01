@@ -17,6 +17,7 @@ vi.mock("../../api/client", () => ({
     }),
     updateStream: vi.fn().mockResolvedValue({
       campaign_revision: "rev-5",
+      updated: true,
     }),
   },
 }));
@@ -99,5 +100,41 @@ describe("useStreamActions", () => {
     const successOrder = setCampaignActionSuccess.mock.invocationCallOrder[0];
     const fetchOrder = fetchStreamsFromKt.mock.invocationCallOrder[0];
     expect(fetchOrder).toBeLessThan(successOrder);
+  });
+
+  it("при сохранении без изменений не зовёт API и не показывает тост", async () => {
+    const { hook, setCampaignActionSuccess, fetchStreamsFromKt } = setup();
+    act(() => hook.result.current.openStreamEdit(stream));
+    await act(async () => {
+      await hook.result.current.handleSaveStreamEdit(stream);
+    });
+    expect(api.updateStream).not.toHaveBeenCalled();
+    expect(fetchStreamsFromKt).not.toHaveBeenCalled();
+    expect(setCampaignActionSuccess).not.toHaveBeenCalled();
+    expect(hook.result.current.editingStreamId).toBeNull();
+  });
+
+  it("если API вернул updated=false, не показывает тост и не рефетчит", async () => {
+    vi.mocked(api.updateStream).mockResolvedValueOnce({
+      id: 3,
+      campaign_id: 1,
+      name: "Geo DE",
+      filters: [{ name: "country", payload: ["DE"] }],
+      offers: [],
+      campaign_revision: "rev-1",
+      updated: false,
+    });
+    const { hook, setCampaignActionSuccess, fetchStreamsFromKt, onWrittenRevision } =
+      setup();
+    act(() => hook.result.current.openStreamEdit(stream));
+    act(() => hook.result.current.setEditStreamName("Geo FR"));
+    await act(async () => {
+      await hook.result.current.handleSaveStreamEdit(stream);
+    });
+    expect(api.updateStream).toHaveBeenCalled();
+    expect(onWrittenRevision).not.toHaveBeenCalled();
+    expect(fetchStreamsFromKt).not.toHaveBeenCalled();
+    expect(setCampaignActionSuccess).not.toHaveBeenCalled();
+    expect(hook.result.current.editingStreamId).toBeNull();
   });
 });

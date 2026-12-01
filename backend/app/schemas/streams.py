@@ -30,6 +30,8 @@ class StreamInfo(BaseModel):
     """Информация о потоке кампании для редактора."""
 
     campaign_revision: str | None = None
+    # Только в ответе PUT: False, если сохранение без фактических изменений.
+    updated: bool | None = None
 
     id: int
     campaign_id: int

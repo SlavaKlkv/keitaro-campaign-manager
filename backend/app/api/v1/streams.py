@@ -18,7 +18,12 @@ from app.schemas import (
     StreamStateUpdateResponse,
     StreamUpdateRequest,
 )
-from app.services.keitaro_ops import build_stream_info, build_updated_country_filters, safe_int
+from app.services.keitaro_ops import (
+    build_stream_info,
+    build_updated_country_filters,
+    extract_country_codes,
+    safe_int,
+)
 from app.services.offers import delete_stream_snapshots
 
 router = APIRouter(prefix="/streams", tags=["streams"])
@@ -134,17 +139,30 @@ async def update_stream(
         raise NotFoundError(f"Поток #{stream_id} не найден")
 
     campaign_id = safe_int(stream_raw.get("campaign_id"), 0) or 0
+    offer_catalog: dict[int, dict[str, Any]] = {
+        int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
+    }
+    revision = (await snapshot_versions(client, [campaign_id]))[campaign_id]
+
     update_data: dict[str, Any] = {}
-    if payload.name is not None:
+    if payload.name is not None and payload.name != str(stream_raw.get("name") or ""):
         update_data["name"] = payload.name
 
     if payload.redirect_url is not None:
         if stream_raw.get("schema") == "landings":
             raise ConflictError("URL редиректа можно менять только у redirect-потока")
-        update_data["action_payload"] = payload.redirect_url
+        current_url = str(stream_raw.get("action_payload") or "")
+        if payload.redirect_url != current_url:
+            update_data["action_payload"] = payload.redirect_url
 
-    if payload.country_codes is not None:
+    if payload.country_codes is not None and payload.country_codes != extract_country_codes(stream_raw):
         update_data["filters"] = build_updated_country_filters(stream_raw, payload.country_codes)
+
+    # Повторное «Сохранить» без правок — без вызова Keitaro и без записи в журнал.
+    if not update_data:
+        return build_stream_info(stream_raw, campaign_id, offer_catalog).model_copy(
+            update={"campaign_revision": revision, "updated": False}
+        )
 
     updated = await client.update_stream(stream_id, update_data)
 
@@ -153,9 +171,6 @@ async def update_stream(
     if isinstance(updated, dict):
         merged.update(updated)
 
-    offer_catalog: dict[int, dict[str, Any]] = {
-        int(row["id"]): row for row in extract_rows(offers_raw) if row.get("id") is not None
-    }
     await log_operation(
         db,
         operation="stream.update",
@@ -166,7 +181,10 @@ async def update_stream(
         details={"campaign_id": campaign_id, **update_data},
     )
     return build_stream_info(merged, campaign_id, offer_catalog).model_copy(
-        update={"campaign_revision": (await snapshot_versions(client, [campaign_id]))[campaign_id]}
+        update={
+            "campaign_revision": (await snapshot_versions(client, [campaign_id]))[campaign_id],
+            "updated": True,
+        }
     )
 
 

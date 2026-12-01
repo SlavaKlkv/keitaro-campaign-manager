@@ -15,6 +15,8 @@ export interface StreamFilterItem {
 
 export interface StreamInfo {
   campaign_revision?: string | null;
+  /** Только в ответе PUT: false, если сохранение без фактических изменений. */
+  updated?: boolean | null;
   id: number;
   campaign_id: number;
   name: string;
