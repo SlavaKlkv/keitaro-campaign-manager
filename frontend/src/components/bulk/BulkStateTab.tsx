@@ -17,6 +17,7 @@ import type {
 interface BulkStateTabProps {
   meta: MetaResponse | null;
   campaigns: CampaignSummary[];
+  campaignsLoading?: boolean;
   campaignsHealth: Record<string, CampaignHealthSummary>;
   onReloadCampaigns: () => Promise<void>;
 }
@@ -25,6 +26,7 @@ interface BulkStateTabProps {
 export function BulkStateTab({
   meta,
   campaigns,
+  campaignsLoading = false,
   campaignsHealth,
   onReloadCampaigns,
 }: BulkStateTabProps) {
@@ -141,6 +143,11 @@ export function BulkStateTab({
         </button>
       </div>
 
+      {campaignsLoading ? (
+        <p className="empty-state">Загрузка кампаний…</p>
+      ) : campaigns.length === 0 ? (
+        <p className="empty-state">Список кампаний пуст.</p>
+      ) : (
       <div className="table-wrap">
         <table className="data-table">
           <thead>
@@ -204,6 +211,7 @@ export function BulkStateTab({
           </tbody>
         </table>
       </div>
+      )}
 
       <div className="btn-row" style={{ marginTop: "1rem" }}>
         <button
@@ -211,6 +219,7 @@ export function BulkStateTab({
           className="btn btn-primary"
           disabled={
             stateBusy ||
+            campaignsLoading ||
             baseline.loading ||
             Boolean(baseline.error) ||
             selectedStateIds.length === 0
@@ -224,6 +233,7 @@ export function BulkStateTab({
           className="btn btn-danger"
           disabled={
             stateBusy ||
+            campaignsLoading ||
             baseline.loading ||
             Boolean(baseline.error) ||
             selectedStateIds.length === 0

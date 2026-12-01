@@ -43,6 +43,8 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
   const [campaignsHealth, setCampaignsHealth] = useState<
     Record<string, CampaignHealthSummary>
   >({});
+  // true с первого кадра: иначе вкладка «Статус» вспыхивает пустым thead.
+  const [campaignsLoading, setCampaignsLoading] = useState(true);
   const [replaceSourceOfferId, setReplaceSourceOfferId] = useState<string>("");
 
   const [exportBusy, setExportBusy] = useState(false);
@@ -62,6 +64,8 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
       setCampaignsHealth(healthMap);
     } catch {
       /* Список подгрузится позже при наличии подключения */
+    } finally {
+      setCampaignsLoading(false);
     }
   }, []);
 
@@ -207,6 +211,7 @@ export function BulkOperations({ meta, onOpenInEditor }: BulkOperationsProps) {
         <BulkStateTab
           meta={meta}
           campaigns={campaigns}
+          campaignsLoading={campaignsLoading}
           campaignsHealth={campaignsHealth}
           onReloadCampaigns={loadCampaigns}
         />
