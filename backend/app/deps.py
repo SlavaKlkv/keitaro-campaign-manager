@@ -8,7 +8,7 @@ from app.exceptions import ServiceUnavailableError
 from app.keitaro import KeitaroClient, KeitaroClientProtocol
 from app.profiles import resolve_profile
 
-_client_pool: dict[tuple[str, str, float, int], KeitaroClient] = {}
+_client_pool: dict[tuple[str, str, float, int, int, int, float], KeitaroClient] = {}
 
 
 async def close_all_keitaro_clients() -> None:
@@ -35,6 +35,9 @@ async def get_keitaro_client() -> AsyncGenerator[KeitaroClientProtocol]:
         profile.api_key,
         settings.keitaro_timeout_seconds,
         settings.keitaro_max_retries,
+        settings.keitaro_max_concurrent_requests,
+        settings.keitaro_circuit_failure_threshold,
+        settings.keitaro_circuit_cooldown_seconds,
     )
     client = _client_pool.get(pool_key)
     if client is None:

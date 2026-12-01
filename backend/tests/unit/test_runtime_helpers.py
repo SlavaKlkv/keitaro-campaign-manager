@@ -14,7 +14,13 @@ from app.profiles import KeitaroProfile, current_profile_id
 
 
 def _settings() -> Any:
-    return SimpleNamespace(keitaro_timeout_seconds=5.0, keitaro_max_retries=1)
+    return SimpleNamespace(
+        keitaro_timeout_seconds=5.0,
+        keitaro_max_retries=1,
+        keitaro_max_concurrent_requests=4,
+        keitaro_circuit_failure_threshold=3,
+        keitaro_circuit_cooldown_seconds=30.0,
+    )
 
 
 # --- deps.get_keitaro_client ---

@@ -215,6 +215,7 @@ make migrate-prod                   # вручную в PROD (entrypoint уже 
 | `BACKEND_PORT`, `FRONTEND_PORT` | Порты на хосте (DEV: 8000/5173, PROD: 8001/3080) |
 | `VITE_API_BASE_URL` | Цель прокси Vite; в DEV-Docker задаётся `http://backend:8000` |
 | `KEITARO_CACHE_TTL_SECONDS` | TTL справочников; `refresh=true` принудительно обновляет |
+| `KEITARO_MAX_CONCURRENT_REQUESTS`, `KEITARO_CIRCUIT_FAILURE_THRESHOLD`, `KEITARO_CIRCUIT_COOLDOWN_SECONDS` | Лимит параллелизма к Keitaro и circuit breaker (без ретраев на timeout) |
 | `CAMPAIGN_NAME_PREFIX`, `SAFE_REDIRECT_URL`, `DEFAULT_*_ID` | Префикс имён, редирект, предпочтительные ID |
 | `AUTH_USERNAME`, `AUTH_PASSWORD` | HTTP Basic Auth; `/health` остаётся открытым |
 | `KEITARO_PROFILES_JSON` | Дополнительные трекеры |
