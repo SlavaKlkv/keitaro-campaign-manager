@@ -13,6 +13,7 @@ import { OperationLogs } from "./OperationLogs";
 vi.mock("../api/client", () => ({
   api: {
     listLogs: vi.fn(),
+    listLogActors: vi.fn().mockResolvedValue([]),
     exportLogs: vi.fn(),
   },
   ApiError: class ApiError extends Error {
@@ -111,5 +112,21 @@ describe("OperationLogs empty refresh", () => {
       screen.queryByText("Записей по текущим фильтрам нет."),
     ).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("в фильтре операций показывает человекочитаемые подписи и Autocomplete оператора", async () => {
+    render(<OperationLogs />);
+    await screen.findByText("Журнал пуст.");
+
+    const opSelect = screen.getByLabelText("Тип операции") as HTMLSelectElement;
+    const labels = [...opSelect.options].map((o) => o.textContent);
+    expect(labels).toContain("Создать кампанию");
+    expect(labels).toContain("Офферы потока");
+    expect(labels).not.toContain("campaign.create");
+
+    expect(screen.getByPlaceholderText("Все операторы")).toBeTruthy();
+    expect(
+      screen.getByPlaceholderText("Часть ID кампании/потока"),
+    ).toBeTruthy();
   });
 });
