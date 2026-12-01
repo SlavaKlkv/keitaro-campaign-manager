@@ -31,6 +31,7 @@ export function Autocomplete({
   onValueChange,
   options,
   allowCustom = false,
+  className,
   ...inputProps
 }: Props) {
   const listId = useId();
@@ -46,6 +47,8 @@ export function Autocomplete({
   );
   const showOptions =
     open && !inputProps.disabled && (!allowCustom || filtered.length > 0);
+  // Без своего className — базовый .input; topbar/особые оболочки передают свой класс.
+  const inputClassName = className ?? "input";
   const choose = (option: Option) => {
     onValueChange(option.value);
     setQuery(null);
@@ -56,6 +59,7 @@ export function Autocomplete({
     <div className="autocomplete searchable-select">
       <input
         {...inputProps}
+        className={inputClassName}
         placeholder={
           inputProps.placeholder ?? options.find((o) => o.value === "")?.label
         }

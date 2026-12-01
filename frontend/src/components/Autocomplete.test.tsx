@@ -21,6 +21,7 @@ it("открывает все варианты при фокусе и фильт
     </SearchableSelect>,
   );
   const input = screen.getByRole("combobox");
+  expect(input.className.split(/\s+/)).toContain("input");
   fireEvent.focus(input);
   expect(screen.getAllByRole("option")).toHaveLength(2);
   fireEvent.change(input, { target: { value: "two" } });
@@ -48,6 +49,21 @@ it("отменяет поиск и не подставляет несущест�
   fireEvent.blur(input);
   expect((input as HTMLInputElement).value).toBe("Offer");
   expect(change).not.toHaveBeenCalled();
+});
+
+it("не подмешивает .input, если передан свой className (topbar)", () => {
+  render(
+    <Autocomplete
+      aria-label="Профиль"
+      className="topbar-select"
+      value="a"
+      onValueChange={() => {}}
+      options={[{ value: "a", label: "A" }]}
+    />,
+  );
+  const input = screen.getByRole("combobox");
+  expect(input.className.split(/\s+/)).toContain("topbar-select");
+  expect(input.className.split(/\s+/)).not.toContain("input");
 });
 
 it("сохраняет новое имя оператора и позволяет выбрать существующее мышью", () => {
