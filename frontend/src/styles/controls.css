@@ -39,6 +39,11 @@
   cursor: not-allowed;
 }
 
+/* Без сдвига на :active — для кнопок, где press-transform выглядит как дёрганье. */
+.btn-stable:active:not(:disabled) {
+  transform: none;
+}
+
 .btn-primary {
   background: var(--accent);
   color: var(--on-accent);

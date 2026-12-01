@@ -9,9 +9,11 @@ import { renderStateBadge } from "./formatting";
 export function SourceCatalogTable({
   pagedSources,
   defaultId,
+  emptyMessage = "Список источников пуст.",
 }: {
   defaultId: number | null;
   pagedSources: TrafficSourceItem[];
+  emptyMessage?: string;
 }) {
   return (
     <div className="table-wrap">
@@ -29,7 +31,7 @@ export function SourceCatalogTable({
           {pagedSources.length === 0 ? (
             <tr>
               <td colSpan={5} className="muted-cell">
-                Источники трафика не найдены
+                {emptyMessage}
               </td>
             </tr>
           ) : (
@@ -66,9 +68,11 @@ export function SourceCatalogTable({
 export function DomainCatalogTable({
   pagedDomains,
   defaultId,
+  emptyMessage = "Список доменов пуст.",
 }: {
   defaultId: number | null;
   pagedDomains: DomainItem[];
+  emptyMessage?: string;
 }) {
   return (
     <div className="table-wrap">
@@ -86,7 +90,7 @@ export function DomainCatalogTable({
           {pagedDomains.length === 0 ? (
             <tr>
               <td colSpan={5} className="muted-cell">
-                Домены не найдены
+                {emptyMessage}
               </td>
             </tr>
           ) : (
@@ -127,9 +131,11 @@ export function DomainCatalogTable({
 export function GroupCatalogTable({
   pagedGroups,
   defaultId,
+  emptyMessage = "Список групп пуст.",
 }: {
   defaultId: number | null;
   pagedGroups: GroupItem[];
+  emptyMessage?: string;
 }) {
   return (
     <div className="table-wrap">
@@ -146,7 +152,7 @@ export function GroupCatalogTable({
           {pagedGroups.length === 0 ? (
             <tr>
               <td colSpan={4} className="muted-cell">
-                Группы не найдены
+                {emptyMessage}
               </td>
             </tr>
           ) : (
@@ -180,11 +186,13 @@ export function OfferCatalogTable({
   selectedOfferId,
   handleLoadOfferDetail,
   handleLoadOfferUsage,
+  emptyMessage = "Список офферов пуст.",
 }: {
   pagedOffers: OfferItem[];
   selectedOfferId: number | null;
   handleLoadOfferDetail: (id: number) => Promise<void>;
   handleLoadOfferUsage: (id: number) => Promise<void>;
+  emptyMessage?: string;
 }) {
   return (
     <div className="table-wrap">
@@ -203,7 +211,7 @@ export function OfferCatalogTable({
           {pagedOffers.length === 0 ? (
             <tr>
               <td colSpan={6} className="muted-cell">
-                Офферы не найдены
+                {emptyMessage}
               </td>
             </tr>
           ) : (

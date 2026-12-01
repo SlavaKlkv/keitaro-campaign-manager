@@ -177,11 +177,11 @@ export function ReferencesCatalog({
             )}
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-stable"
               onClick={() => onReloadMeta(true)}
-              disabled={metaLoading}
+              disabled={!meta && metaLoading}
             >
-              {metaLoading ? "Обновление…" : "Обновить справочники"}
+              Обновить справочники
             </button>
           </div>
         </div>
@@ -268,6 +268,9 @@ export function ReferencesCatalog({
               selectedOfferId={selectedOfferId}
               handleLoadOfferDetail={handleLoadOfferDetail}
               handleLoadOfferUsage={handleLoadOfferUsage}
+              emptyMessage={
+                q ? "Офферы не найдены" : "Список офферов пуст."
+              }
             />
           </div>
         )}
@@ -276,6 +279,7 @@ export function ReferencesCatalog({
           <GroupCatalogTable
             defaultId={meta.defaults.group_id}
             pagedGroups={pagedGroups}
+            emptyMessage={q ? "Группы не найдены" : "Список групп пуст."}
           />
         )}
 
@@ -283,6 +287,7 @@ export function ReferencesCatalog({
           <DomainCatalogTable
             defaultId={meta.defaults.domain_id}
             pagedDomains={pagedDomains}
+            emptyMessage={q ? "Домены не найдены" : "Список доменов пуст."}
           />
         )}
 
@@ -290,6 +295,9 @@ export function ReferencesCatalog({
           <SourceCatalogTable
             defaultId={meta.defaults.traffic_source_id}
             pagedSources={pagedSources}
+            emptyMessage={
+              q ? "Источники трафика не найдены" : "Список источников пуст."
+            }
           />
         )}
 
