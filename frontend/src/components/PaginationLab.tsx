@@ -42,9 +42,9 @@ export function PaginationLab() {
       ? `1–5: все номера (${safeTotal})`
       : safePage < 5
         ? "6+ у начала: 1 2 3 4 5 в ряд"
-        : safePage > safeTotal - 4
-          ? "6+ у конца: последние 5 цифр в ряд"
-          : "6+ середина: 1 < C/ввод > T (центр не 1 и не T)";
+        : safePage === safeTotal
+          ? "6+ на последней: 1 < T−1 > T (стрелка вперёд приглушена)"
+          : "6+ середина: 1 < C/ввод > T";
 
   return (
     <div className="app-shell">

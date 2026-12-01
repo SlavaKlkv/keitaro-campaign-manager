@@ -32,24 +32,11 @@ function pageItems(current: number, total: number): PaginationItem[] {
   });
 }
 
-function rangePageItems(
-  current: number,
-  from: number,
-  to: number,
-): PaginationItem[] {
-  return Array.from({ length: to - from + 1 }, (_, index) => {
-    const n = from + index;
-    return n === current
-      ? { type: "current" as const, page: n }
-      : { type: "page" as const, page: n };
-  });
-}
-
 /**
  * Полоса пагинации (всегда ≤5 слотов).
  * total ≤ 5 — все номера;
- * total ≥ 6 и C ≤ 4 — `1 2 3 4 5` в ряд (центр стрелочного режима не ниже 5);
- * total ≥ 6 и C ≥ T−3 — последние пять цифр в ряд (последняя не в центре);
+ * total ≥ 6 и C ≤ 4 — `1 2 3 4 5` в ряд (в стрелочном режиме центр не ниже 5);
+ * total ≥ 6 и C = T — [1] [<] [T−1] [>] [T/ввод], стрелка вперёд приглушена;
  * иначе — [1] [<] [C/ввод] [>] [T].
  * Подсветка только у текущей цифры; стрелки не подсвечиваем.
  */
@@ -69,9 +56,15 @@ export function buildPaginationItems(
     return pageItems(page, 5);
   }
 
-  // У конца — последние пять цифр; последняя страница не оказывается в центре.
-  if (page > total - 4) {
-    return rangePageItems(page, total - 4, total);
+  // На последней: в центре предпоследняя, текущая справа, «>» приглушена.
+  if (page === total) {
+    return [
+      { type: "edge", page: 1 },
+      { type: "prev", page: total - 1 },
+      { type: "page", page: total - 1 },
+      { type: "next", page: total },
+      { type: "current", page: total },
+    ];
   }
 
   return [

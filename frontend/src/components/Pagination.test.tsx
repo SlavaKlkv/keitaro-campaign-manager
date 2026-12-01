@@ -68,23 +68,34 @@ describe("buildPaginationItems", () => {
     expect(itemLabels(buildPaginationItems(4, 15))).toEqual([1, 2, 3, 4, 5]);
   });
 
-  it("6+ и C≥T−3: последние пять цифр в ряд", () => {
-    expect(itemLabels(buildPaginationItems(5, 6))).toEqual([2, 3, 4, 5, 6]);
-    expect(itemLabels(buildPaginationItems(6, 6))).toEqual([2, 3, 4, 5, 6]);
+  it("6+ на последней: центр предпоследняя, текущая справа", () => {
+    expect(itemLabels(buildPaginationItems(6, 6))).toEqual([1, "<", 5, ">", 6]);
     expect(itemLabels(buildPaginationItems(15, 15))).toEqual([
-      11, 12, 13, 14, 15,
+      1,
+      "<",
+      14,
+      ">",
+      15,
     ]);
-    expect(itemLabels(buildPaginationItems(12, 15))).toEqual([
-      11, 12, 13, 14, 15,
-    ]);
+    const last = buildPaginationItems(15, 15);
+    expect(last[2]).toEqual({ type: "page", page: 14 });
+    expect(last[4]).toEqual({ type: "current", page: 15 });
   });
 
-  it("6+ в середине: края 1 и T, центр не 1 и не T", () => {
+  it("6+ в середине: края 1 и T, текущая в центре", () => {
+    expect(itemLabels(buildPaginationItems(5, 6))).toEqual([1, "<", 5, ">", 6]);
     expect(itemLabels(buildPaginationItems(5, 9))).toEqual([1, "<", 5, ">", 9]);
     expect(itemLabels(buildPaginationItems(8, 15))).toEqual([
       1,
       "<",
       8,
+      ">",
+      15,
+    ]);
+    expect(itemLabels(buildPaginationItems(14, 15))).toEqual([
+      1,
+      "<",
+      14,
       ">",
       15,
     ]);
