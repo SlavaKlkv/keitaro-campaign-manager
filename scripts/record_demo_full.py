@@ -12,7 +12,6 @@ import json
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 import urllib.error
@@ -25,7 +24,9 @@ from record_demo import (
     CURSOR_LAYER_JS,
     ROOT,
     VIEWPORT,
+    Point,
     Recorder,
+    convert_webm_to_mp4,
     cursor_assets,
 )
 
@@ -55,30 +56,6 @@ def cleanup_campaign(campaign_id: int) -> None:
         print(f"Cleanup warning for #{campaign_id}: HTTP {exc.code}")
 
 
-def convert_webm_to_mp4(webm_path: Path, mp4_path: Path, trim_start: float = 0.0) -> None:
-    """Конвертирует запись Playwright WebM в MP4 (H.264, yuv420p, faststart)."""
-    mp4_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ["ffmpeg", "-y", "-i", str(webm_path)]
-    if trim_start > 0:
-        cmd.extend(["-ss", f"{trim_start:.2f}"])
-    cmd.extend(
-        [
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-preset",
-            "medium",
-            "-crf",
-            "22",
-            "-movflags",
-            "+faststart",
-            str(mp4_path),
-        ]
-    )
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-
-
 def smooth_scroll(rec: Recorder, delta: float, step: int = 20, wait: int = 20) -> None:
     """Плавно прокручивает страницу с естественным темпом."""
     rec._wheel_by(delta, step=step, wait=wait)
@@ -98,6 +75,7 @@ def main() -> None:
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="kcm-demo-full-"))
     created_campaign_id: int | None = None
+    cuts: list[tuple[float, float]] = []
 
     try:
         with sync_playwright() as p:
@@ -117,10 +95,11 @@ def main() -> None:
             page.goto(BASE_URL, wait_until="networkidle")
             page.locator('[aria-label="API: ok · DB: ok"]').wait_for(timeout=15000)
             page.locator('button[type="submit"]:not(:disabled)').wait_for(timeout=20000)
+            page.mouse.move(640, 340)
+            rec.pos = Point(640, 340)
             page.wait_for_timeout(150)
             trim_start = max(0.0, time.monotonic() - recording_started)
 
-            rec.pointer(640, 340)
             rec.pause(1.0)
             rec.click(page.locator('button[aria-label="Светлая тема"]'), pause_after=1.0)
             rec.click(page.locator('button[aria-label="Системная тема"]'), pause_after=0.8)
@@ -272,9 +251,13 @@ def main() -> None:
             rec.click(
                 page.get_by_role("button", name="Предпросмотр"),
                 settle=0.16,
-                pause_after=0.3,
+                pause_after=2.0,
             )
+            cut_start = time.monotonic() - recording_started
             page.locator(".data-table tbody tr").first.wait_for(timeout=15000)
+            cut_end = time.monotonic() - recording_started
+            if cut_end - cut_start > 0.25:
+                cuts.append((cut_start, cut_end))
             rec.pause(2.8)
             smooth_scroll(rec, 260)
             rec.pause(2.2)
@@ -400,7 +383,7 @@ def main() -> None:
             assert video is not None
             webm_path = Path(video.path())
 
-        convert_webm_to_mp4(webm_path, OUTPUT_FULL_MP4, trim_start=trim_start)
+        convert_webm_to_mp4(webm_path, OUTPUT_FULL_MP4, trim_start=trim_start, cuts=cuts)
         print(f"Saved full screencast to {OUTPUT_FULL_MP4} ({OUTPUT_FULL_MP4.stat().st_size} bytes)")
     finally:
         if created_campaign_id is not None:
