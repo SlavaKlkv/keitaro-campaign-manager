@@ -39,6 +39,11 @@
   margin-bottom: min(70vh, 36rem);
 }
 
+/* Якорь пагинации: подъём к началу списка не прячет заголовок под sticky-topbar */
+.card.card-scroll-anchor {
+  scroll-margin-top: 5.5rem;
+}
+
 .card-head,
 .section-head,
 .result-head {

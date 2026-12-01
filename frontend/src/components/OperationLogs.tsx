@@ -220,7 +220,8 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
 
   const handlePageChange = (nextPage: number) => {
     setPage(nextPage);
-    cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    // К началу списка: nearest не поднимает, если низ карточки уже в кадре.
+    cardRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
 
   const handlePerPageChange = (nextPerPage: number) => {
@@ -234,7 +235,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   };
 
   return (
-    <section ref={cardRef} className="card">
+    <section ref={cardRef} className="card card-scroll-anchor">
       <div className="section-head">
         <div>
           <p className="eyebrow">История изменений</p>

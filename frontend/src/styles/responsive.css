@@ -104,6 +104,12 @@
     padding: 1rem;
   }
 
+  /* На узком экране sticky-topbar выше (~15.5rem) — иначе якорь уезжает под шапку */
+  .card.result-card,
+  .card.card-scroll-anchor {
+    scroll-margin-top: 16.5rem;
+  }
+
   .card-head > :first-child,
   .section-head > :first-child,
   .result-head > :first-child {
