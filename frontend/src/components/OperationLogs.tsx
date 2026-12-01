@@ -177,6 +177,13 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     setRefreshNotice(changed ? "Журнал обновлён." : "Обновлений нет.");
   };
 
+  // Автоскрытие статуса refresh — без FlashAlert в потоке (иначе дергается thead).
+  useEffect(() => {
+    if (!refreshNotice) return;
+    const timer = window.setTimeout(() => setRefreshNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [refreshNotice]);
+
   useEffect(() => {
     void loadLogs(page);
   }, [loadLogs, page]);
@@ -237,7 +244,7 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
             фильтрацией, экспортом и откатом в черновик редактора.
           </p>
         </div>
-        <div className="btn-row">
+        <div className="btn-row logs-actions">
           <button
             type="button"
             className="btn btn-secondary"
@@ -262,6 +269,15 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           >
             Обновить
           </button>
+          {refreshNotice && (
+            <span
+              className="meta-pill logs-refresh-feedback"
+              role="status"
+              aria-live="polite"
+            >
+              {refreshNotice}
+            </span>
+          )}
         </div>
       </div>
 
@@ -374,14 +390,6 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           variant="danger"
           message={error}
           onDismiss={() => setError(null)}
-        />
-      )}
-
-      {refreshNotice && (
-        <FlashAlert
-          variant="success"
-          message={refreshNotice}
-          onDismiss={() => setRefreshNotice(null)}
         />
       )}
 
