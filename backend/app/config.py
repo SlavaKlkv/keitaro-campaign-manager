@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     keitaro_api_key: SecretStr = SecretStr("")
     keitaro_timeout_seconds: float = Field(default=20.0, gt=0.0)
     keitaro_max_retries: int = Field(default=2, ge=0, le=5)
+    # Ограничение параллелизма и circuit breaker, чтобы не добивать слабый стенд Keitaro.
+    keitaro_max_concurrent_requests: int = Field(default=4, ge=1, le=50)
+    keitaro_circuit_failure_threshold: int = Field(default=3, ge=1, le=50)
+    keitaro_circuit_cooldown_seconds: float = Field(default=30.0, gt=0.0)
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     # Логирование

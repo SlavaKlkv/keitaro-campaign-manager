@@ -21,6 +21,24 @@ function formatDetailMessage(detail: unknown): string | null {
   return null;
 }
 
+/** In-flight GET дедуп: одинаковые запросы шарят один Promise, не размножают upstream. */
+const inflightJsonGets = new Map<string, Promise<unknown>>();
+
+function requestMethod(init?: RequestInit): string {
+  return (init?.method ?? "GET").toUpperCase();
+}
+
+function inflightKey(url: string, init?: RequestInit): string {
+  const headers = {
+    ...buildRuntimeHeaders(),
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+  const actor = headers["X-Actor"] ?? "";
+  const profile = headers["X-Keitaro-Profile"] ?? "";
+  const auth = headers.Authorization ?? "";
+  return `${requestMethod(init)} ${url}::${actor}::${profile}::${auth}`;
+}
+
 export async function rawFetch(
   url: string,
   init?: RequestInit,
@@ -64,12 +82,32 @@ export async function rawFetch(
   return response;
 }
 
+async function requestJsonOnce<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await rawFetch(url, init);
+  return response.json() as Promise<T>;
+}
+
 export async function requestJson<T>(
   url: string,
   init?: RequestInit,
 ): Promise<T> {
-  const response = await rawFetch(url, init);
-  return response.json() as Promise<T>;
+  if (requestMethod(init) !== "GET") {
+    return requestJsonOnce<T>(url, init);
+  }
+
+  const key = inflightKey(url, init);
+  const existing = inflightJsonGets.get(key);
+  if (existing) {
+    return existing as Promise<T>;
+  }
+
+  const pending = requestJsonOnce<T>(url, init).finally(() => {
+    if (inflightJsonGets.get(key) === pending) {
+      inflightJsonGets.delete(key);
+    }
+  });
+  inflightJsonGets.set(key, pending);
+  return pending;
 }
 
 export async function triggerDownload(
