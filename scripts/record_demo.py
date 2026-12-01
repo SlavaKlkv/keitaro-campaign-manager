@@ -520,16 +520,27 @@ def main() -> None:
             rec.click(
                 page.get_by_role("button", name="Предпросмотр"),
                 settle=0.14,
-                pause_after=0.35,
+                pause_after=2.0,
             )
             cut_start = time.monotonic() - recording_started
             page.locator(".data-table tbody tr").first.wait_for(timeout=15000)
             cut_end = time.monotonic() - recording_started
             if cut_end - cut_start > 0.25:
                 cuts.append((cut_start, cut_end))
+            rec.pause(0.65)
+            rec._wheel_by(220, step=22, wait=18)
             rec.pause(0.45)
 
-            # 5. Переключение на вкладку Журнал операций
+            # 5. Вкладка «Справочники»: обзор каталога офферов и сущностей
+            rec.click(
+                page.locator("nav.nav-tabs button", has_text="Справочники"),
+                settle=0.14,
+                pause_after=0.2,
+            )
+            page.get_by_role("heading", name="Справочники Keitaro").wait_for(timeout=10000)
+            rec.pause(0.95)
+
+            # 6. Переключение на вкладку Журнал операций
             rec.click(
                 page.locator("nav.nav-tabs button", has_text="Журнал"),
                 settle=0.14,
