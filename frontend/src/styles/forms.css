@@ -335,6 +335,16 @@ select.input {
 .searchable-select > input {
   width: 100%;
 }
+/* В ряду кнопок не растягивать селект на всю ширину и выровнять с btn-sm */
+.btn-row > .searchable-select {
+  flex: 0 1 14rem;
+  min-width: 10rem;
+  max-width: 16rem;
+}
+.btn-row > .searchable-select > .input {
+  padding: 0.3125rem 0.625rem;
+  font-size: 0.75rem;
+}
 .searchable-select .autocomplete-option {
   overflow-wrap: anywhere;
 }
