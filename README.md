@@ -68,7 +68,7 @@ Keitaro Admin API. Кампании, потоки и офферы остаютс
 
 ## API
 
-Backend предоставляет **40 операций в 8 группах**. Ниже охвачены все группы,
+Backend предоставляет **41 операцию в 8 группах**. Ниже охвачены все группы,
 а схемы запросов, параметры, ответы и коды ошибок доступны в
 [Swagger UI](http://localhost:8000/docs) и [OpenAPI JSON](http://localhost:8000/openapi.json).
 Контракт формируется из текущих FastAPI-роутеров; таблица служит обзором сценариев,
@@ -83,7 +83,7 @@ Backend предоставляет **40 операций в 8 группах**. 
 | [streams](http://localhost:8000/docs#/streams) | 6 | Создание, чтение, изменение, удаление и включение/пауза отдельных потоков |
 | [bulk](http://localhost:8000/docs#/bulk) | 12 | Пакетное создание, клонирование по GEO, замены, статусы, домены, фильтры/URL, сравнение/выравнивание и экспорт |
 | [templates](http://localhost:8000/docs#/templates) | 3 | Список, сохранение и удаление шаблонов кампаний и пресетов сплитов |
-| [logs](http://localhost:8000/docs#/logs) | 3 | Журнал с фильтрами и пагинацией, экспорт CSV/JSON |
+| [logs](http://localhost:8000/docs#/logs) | 4 | Журнал с фильтрами и пагинацией, списки операторов и типов операций, экспорт CSV/JSON |
 
 Заголовок `X-Keitaro-Profile` выбирает профиль; без него используется `default`.
 `X-Actor` задаёт имя оператора для журнала, а при включённой HTTP Basic Auth
@@ -257,6 +257,7 @@ Backend-тесты используют подменённый клиент Keit
 интеграционные тесты — `TEST_DATABASE_URL` на PostgreSQL (в Docker TEST и CI).
 Frontend-тесты проверяют доли, HTTP-клиент и компоненты. Production использует
 PostgreSQL и миграции Alembic.
+
 ## Одновременное редактирование и async
 
 Весь runtime-доступ к БД использует SQLAlchemy `AsyncEngine` / `AsyncSession`
@@ -302,8 +303,11 @@ keitaro-campaign-manager/
 │   ├── app/
 │   │   ├── api/                 # health.py и v1/ (meta, campaigns, streams, offers, bulk, templates, logs)
 │   │   ├── auth.py              # Контекст оператора (X-Actor) и опциональная HTTP Basic-авторизация
+│   │   ├── concurrency.py       # Версионирование кампаний и PostgreSQL advisory locks
 │   │   ├── config.py            # Конфигурация и нормализация KEITARO_BASE_URL
 │   │   ├── database.py          # Подключение SQLAlchemy и запись логов
+│   │   ├── demo_keitaro.py      # Встроенный in-memory адаптер для DEMO_MODE
+│   │   ├── guarded_client.py    # Ограничение параллелизма и circuit breaker к Keitaro
 │   │   ├── keitaro.py           # Асинхронный клиент Keitaro Admin API
 │   │   ├── main.py              # Приложение FastAPI, lifespan-мониторинг и CORS
 │   │   ├── models.py            # ORM-модели OperationLog, StreamOfferSnapshot, CampaignTemplate
@@ -313,7 +317,8 @@ keitaro-campaign-manager/
 │   │   └── services/            # Доменные операции; bulk_ops/ — отдельные массовые сценарии
 │   ├── tests/
 │   │   ├── unit/                # Unit-тесты конфига и клиента Keitaro
-│   │   └── api/                 # API-тесты с подменённым клиентом Keitaro
+│   │   ├── api/                 # API-тесты с подменённым клиентом Keitaro
+│   │   └── integration/         # Интеграционные тесты конкурентных записей на PostgreSQL
 │   ├── Dockerfile
 │   ├── pyproject.toml
 │   └── uv.lock                 # Зафиксированные версии зависимостей (uv sync --frozen)
@@ -321,7 +326,8 @@ keitaro-campaign-manager/
 │   ├── public/favicon.svg
 │   ├── src/
 │   │   ├── api/                 # client.ts — фасад; HTTP, runtime-контекст и методы по областям
-│   │   ├── components/          # CampaignCreator, CampaignEditor, OperationLogs, ThemeSwitcher, Logo
+│   │   ├── components/          # CampaignCreator, CampaignEditor, BulkOperations, ReferencesCatalog, OperationLogs; bulk/, creator/, editor/, references/
+│   │   ├── hooks/               # Общие хуки, включая useConfirmDialog
 │   │   ├── styles/              # global.css — порядок подключения; правила по разделам
 │   │   ├── types/               # TypeScript-контракты по областям API
 │   │   └── utils/               # weights.ts, weights.test.ts
