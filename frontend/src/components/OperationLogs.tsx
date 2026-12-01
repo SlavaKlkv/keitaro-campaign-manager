@@ -65,7 +65,9 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   // После первого ответа API — чтобы при refresh пустого журнала не вспыхивала таблица.
   const [hasLoaded, setHasLoaded] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
   const [operation, setOperation] = useState("");
@@ -124,25 +126,30 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
   };
 
   const loadLogs = useCallback(
-    async (targetPage = page, options?: { quiet?: boolean }) => {
+    async (
+      targetPage = page,
+      options?: { quiet?: boolean },
+    ): Promise<boolean> => {
       const request = ++logsRequest.current;
-      // quiet: повторный refresh без UI-busy (текст/disabled/opacity не меняются).
+      // quiet: повторный refresh без вспышки таблицы/фильтров.
       const quiet = options?.quiet === true && hasLoadedRef.current;
       loadingRef.current = true;
       if (!quiet) setLoading(true);
       setError(null);
       try {
         const res = await api.listLogs(buildFilters(targetPage));
-        if (request !== logsRequest.current) return;
+        if (request !== logsRequest.current) return false;
         setLogs(res.items);
         setTotal(res.total);
         markLoaded();
+        return true;
       } catch (err) {
-        if (request !== logsRequest.current) return;
+        if (request !== logsRequest.current) return false;
         markLoaded();
         setError(
           err instanceof ApiError ? err.message : "Не удалось загрузить журнал",
         );
+        return false;
       } finally {
         if (request === logsRequest.current) {
           loadingRef.current = false;
@@ -152,6 +159,17 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
     },
     [buildFilters, page],
   );
+
+  const handleRefresh = async () => {
+    if (loadingRef.current || refreshing) return;
+    setRefreshing(true);
+    setRefreshNotice(null);
+    const ok = await loadLogs(page, { quiet: true });
+    setRefreshing(false);
+    if (ok) {
+      setRefreshNotice("Журнал обновлён.");
+    }
+  };
 
   useEffect(() => {
     void loadLogs(page);
@@ -233,13 +251,11 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           <button
             type="button"
             className="btn btn-secondary btn-stable"
-            onClick={() => {
-              if (loadingRef.current) return;
-              void loadLogs(page, { quiet: true });
-            }}
-            disabled={blockFilters}
+            onClick={() => void handleRefresh()}
+            disabled={blockFilters || refreshing}
+            aria-busy={refreshing}
           >
-            Обновить
+            {refreshing ? "Обновление…" : "Обновить"}
           </button>
         </div>
       </div>
@@ -353,6 +369,14 @@ export function OperationLogs({ onRollbackToSnapshot }: OperationLogsProps) {
           variant="danger"
           message={error}
           onDismiss={() => setError(null)}
+        />
+      )}
+
+      {refreshNotice && (
+        <FlashAlert
+          variant="success"
+          message={refreshNotice}
+          onDismiss={() => setRefreshNotice(null)}
         />
       )}
 
