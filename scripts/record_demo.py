@@ -32,10 +32,10 @@ API_URL = "http://localhost:8000"
 
 VIEWPORT = {"width": 1280, "height": 800}
 
-SCROLL_STEP = 16
-SCROLL_WAIT_MS = 24
+SCROLL_STEP = 24
+SCROLL_WAIT_MS = 16
 
-CURSOR_SCALE = 0.30
+CURSOR_SCALE = 0.55
 CURSOR_SHAPES = {
     "default": ("default.png", 0.12, 0.08),
     "pointer": ("pointer.png", 0.35, 0.10),
@@ -84,18 +84,21 @@ CURSOR_LAYER_JS = """
   });
 
   const images = {};
+  const applySize = (img, info) => {
+    if (!img.naturalWidth) return;
+    const w = img.naturalWidth * SCALE;
+    const h = img.naturalHeight * SCALE;
+    img.style.width = w + 'px';
+    img.style.height = h + 'px';
+    img.style.left = -(w * info.hotX) + 'px';
+    img.style.top = -(h * info.hotY) + 'px';
+  };
   for (const [name, info] of Object.entries(assets)) {
     const img = new Image();
     img.src = info.src;
     Object.assign(img.style, { position: 'absolute', display: 'none' });
-    img.onload = () => {
-      const w = img.naturalWidth * SCALE;
-      const h = img.naturalHeight * SCALE;
-      img.style.width = w + 'px';
-      img.style.height = h + 'px';
-      img.style.left = -(w * info.hotX) + 'px';
-      img.style.top = -(h * info.hotY) + 'px';
-    };
+    img.onload = () => applySize(img, info);
+    applySize(img, info);
     images[name] = img;
     layer.append(img);
   }
@@ -109,14 +112,21 @@ CURSOR_LAYER_JS = """
 
   const mount = () => {
     const root = document.documentElement;
-    if (root && !layer.isConnected) root.append(layer);
+    if (!root) return;
+    const z = parseFloat(getComputedStyle(root).zoom) || 1;
+    layer.style.zoom = z !== 1 ? String(1 / z) : '1';
+    if (!layer.isConnected) root.append(layer);
   };
   mount();
   document.addEventListener('DOMContentLoaded', mount);
 
+  let lastX = -1000;
+  let lastY = -1000;
   window.__demoCursor = {
     shape: 'default',
     move(x, y) {
+      lastX = x;
+      lastY = y;
       mount();
       layer.style.transform = `translate(${x}px, ${y}px)`;
       const el = document.elementFromPoint(x, y);
@@ -130,11 +140,19 @@ CURSOR_LAYER_JS = """
       this.shape = shape;
       show(shape);
     },
+    refresh() {
+      if (lastX >= 0 && lastY >= 0) this.move(lastX, lastY);
+    },
   };
 
   document.addEventListener(
     'mousemove',
     (event) => window.__demoCursor.move(event.clientX, event.clientY),
+    true,
+  );
+  document.addEventListener(
+    'scroll',
+    () => window.__demoCursor.refresh(),
     true,
   );
 }
@@ -148,10 +166,11 @@ class Recorder:
         self.page = page
         self.pos = Point(VIEWPORT["width"] * 0.5, VIEWPORT["height"] * 0.5)
 
-    def move_to(self, x: float, y: float, duration: float = 0.22) -> None:
+    def move_to(self, x: float, y: float, duration: float = 0.18) -> None:
         """Подводит курсор с кубическим замедлением у цели (ease-out)."""
         start = self.pos
-        steps = max(5, int(duration / 0.022))
+        steps = max(10, int(duration / 0.016))
+        step_ms = max(12, int((duration * 1000) / steps))
         for i in range(1, steps + 1):
             t = i / steps
             eased = 1 - math.pow(1 - t, 3)
@@ -159,7 +178,7 @@ class Recorder:
                 start.x + (x - start.x) * eased,
                 start.y + (y - start.y) * eased,
             )
-            self.page.wait_for_timeout(6)
+            self.page.wait_for_timeout(step_ms)
         self.pos = Point(x, y)
 
     def pointer(self, x: float, y: float) -> None:
@@ -212,8 +231,8 @@ class Recorder:
     def hover(
         self,
         locator: Locator,
-        duration: float = 0.22,
-        settle: float = 0.14,
+        duration: float = 0.18,
+        settle: float = 0.12,
     ) -> Locator:
         """Плавно наводит курсор на элемент и выдерживает форму указателя."""
         self.scroll_to(locator)
@@ -227,9 +246,9 @@ class Recorder:
     def click(
         self,
         locator: Locator,
-        duration: float = 0.22,
-        settle: float = 0.14,
-        pause_after: float = 0.22,
+        duration: float = 0.18,
+        settle: float = 0.12,
+        pause_after: float = 0.18,
     ) -> None:
         """Наводит курсор, выдерживает паузу, нажимает с естественным удержанием 70 мс."""
         self.hover(locator, duration, settle)
@@ -244,10 +263,10 @@ class Recorder:
         locator: Locator,
         text: str,
         delay: float = 30,
-        pause_after: float = 0.22,
+        pause_after: float = 0.16,
     ) -> None:
         """Ставит каретку кликом, выдерживает паузу и набирает текст посимвольно."""
-        self.click(locator, settle=0.14, pause_after=0.0)
+        self.click(locator, settle=0.12, pause_after=0.0)
         self.page.wait_for_timeout(120)
         self.page.keyboard.press("ControlOrMeta+a")
         self.page.keyboard.type(text, delay=delay)
@@ -329,9 +348,10 @@ def main() -> None:
             page.goto(BASE_URL, wait_until="networkidle")
             page.locator('.health-badge[aria-label="API: ok · DB: ok"]').wait_for(timeout=15000)
             page.locator('button[type="submit"]:not(:disabled)').wait_for(timeout=20000)
+            page.mouse.move(640, 340)
+            rec.pos = Point(640, 340)
             page.wait_for_timeout(150)
             trim_start = max(0.0, time.monotonic() - recording_started)
-            rec.pointer(640, 340)
             rec.pause(1.0)
 
             rec.click(page.locator('button[aria-label="Светлая тема"]'), pause_after=1.0)
