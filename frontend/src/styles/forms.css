@@ -177,7 +177,7 @@ select.input {
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.chip-btn:hover:not(:disabled) {
+.chip-btn:hover:not(:disabled):not(.active) {
   color: var(--text);
   border-color: var(--line-hover);
   background: var(--surface-hover);
@@ -187,7 +187,8 @@ select.input {
   transform: translateY(0.5px);
 }
 
-.chip-btn.active {
+.chip-btn.active,
+.chip-btn.active:hover:not(:disabled) {
   background: var(--accent);
   color: var(--on-accent);
   border-color: var(--accent);
