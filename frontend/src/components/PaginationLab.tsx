@@ -40,7 +40,11 @@ export function PaginationLab() {
   const phase =
     safeTotal <= 5
       ? `1–5: все номера (${safeTotal})`
-      : "6+: 1 < C/ввод > T (ровно 5, подсветка только центра)";
+      : safePage < 5
+        ? "6+ у начала: 1 2 3 4 5 в ряд"
+        : safePage > safeTotal - 4
+          ? "6+ у конца: последние 5 цифр в ряд"
+          : "6+ середина: 1 < C/ввод > T (центр не 1 и не T)";
 
   return (
     <div className="app-shell">
