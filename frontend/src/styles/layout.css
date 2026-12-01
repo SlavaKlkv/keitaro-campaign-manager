@@ -130,3 +130,17 @@
   color: var(--text-2);
 }
 
+/* Статус refresh журнала: вне потока, чтобы не сдвигать thead/фильтры. */
+.logs-actions {
+  position: relative;
+}
+
+.logs-refresh-feedback {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
