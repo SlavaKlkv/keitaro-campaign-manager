@@ -7,7 +7,7 @@ from pydantic import SecretStr
 import pytest
 
 from app.config import Settings
-from app.keitaro import KeitaroClient, KeitaroError
+from app.keitaro import KeitaroClient, KeitaroError, humanize_keitaro_error_detail
 
 
 def _make_settings(base_url: str = "https://keitaro.example.com/admin") -> Settings:
@@ -92,7 +92,7 @@ async def test_client_maps_auth_errors(status_code: int) -> None:
 
 
 async def test_client_extracts_upstream_error_message() -> None:
-    """HTTP 422/500 из Keitaro сохраняет текст ошибки в исключении."""
+    """HTTP 422/500 из Keitaro отдаёт понятное сообщение без кода статуса API."""
     transport = httpx.MockTransport(lambda _: httpx.Response(422, json={"message": "Invalid offer_id"}))
     async with KeitaroClient(_make_settings(), transport=transport) as client:
         with pytest.raises(KeitaroError) as exc_info:
@@ -100,6 +100,48 @@ async def test_client_extracts_upstream_error_message() -> None:
     assert exc_info.value.status_code == 502
     assert exc_info.value.upstream_status == 422
     assert "Invalid offer_id" in exc_info.value.message
+    assert "422" not in exc_info.value.message
+    assert "Keitaro API вернул" not in exc_info.value.message
+
+
+@pytest.mark.parametrize(
+    ("detail", "expected"),
+    [
+        (
+            "alias 'test-kulikov-cmpn' is already taken",
+            "Алиас «test-kulikov-cmpn» уже занят. Укажите другой.",
+        ),
+        (
+            'alias "cmp-ab12" is already taken',
+            "Алиас «cmp-ab12» уже занят. Укажите другой.",
+        ),
+        (
+            "name 'Camp 1' is already taken",
+            "Название «Camp 1» уже занято. Укажите другое.",
+        ),
+        (
+            "Invalid offer_id",
+            "Не удалось выполнить операцию в Keitaro: Invalid offer_id",
+        ),
+        ("HTTP 406", "Не удалось выполнить операцию в Keitaro"),
+        ("", "Не удалось выполнить операцию в Keitaro"),
+    ],
+)
+def test_humanize_keitaro_error_detail(detail: str, expected: str) -> None:
+    """Известные ответы Keitaro превращаются в понятный русский текст для UI."""
+    assert humanize_keitaro_error_detail(detail) == expected
+
+
+async def test_client_humanizes_alias_already_taken() -> None:
+    """Конфликт алиаса (406) показывается без технического префикса API."""
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(406, json={"message": "alias 'test-kulikov-cmpn' is already taken"})
+    )
+    async with KeitaroClient(_make_settings(), transport=transport) as client:
+        with pytest.raises(KeitaroError) as exc_info:
+            await client.create_campaign({"name": "test_kulikov_cmpn", "alias": "test-kulikov-cmpn"})
+    assert exc_info.value.upstream_status == 406
+    assert exc_info.value.message == "Алиас «test-kulikov-cmpn» уже занят. Укажите другой."
 
 
 async def test_client_handles_timeout() -> None:

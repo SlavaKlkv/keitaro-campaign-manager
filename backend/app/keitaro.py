@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from typing import Any, Protocol
 
@@ -13,6 +14,16 @@ from app.exceptions import UpstreamError
 logger = logging.getLogger(__name__)
 
 _RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
+
+# Типичные английские ответы Keitaro → текст для UI без HTTP-кодов и префиксов API.
+_ALIAS_ALREADY_TAKEN_RE = re.compile(
+    r"alias\s+['\"]([^'\"]+)['\"]\s+is already taken",
+    re.IGNORECASE,
+)
+_NAME_ALREADY_TAKEN_RE = re.compile(
+    r"name\s+['\"]([^'\"]+)['\"]\s+is already taken",
+    re.IGNORECASE,
+)
 
 
 class KeitaroClientProtocol(Protocol):
@@ -99,6 +110,26 @@ def _extract_error_detail(response: httpx.Response) -> str:
         if isinstance(payload.get("errors"), (list, dict)):
             return str(payload["errors"])[:300]
     return f"HTTP {response.status_code}"
+
+
+def humanize_keitaro_error_detail(detail: str) -> str:
+    """Переводит известные ответы Keitaro в понятный для UI русский текст."""
+    text = detail.strip()
+    if not text:
+        return "Не удалось выполнить операцию в Keitaro"
+
+    match = _ALIAS_ALREADY_TAKEN_RE.search(text)
+    if match:
+        return f"Алиас «{match.group(1)}» уже занят. Укажите другой."
+
+    match = _NAME_ALREADY_TAKEN_RE.search(text)
+    if match:
+        return f"Название «{match.group(1)}» уже занято. Укажите другое."
+
+    if re.fullmatch(r"HTTP\s+\d{3}", text, flags=re.IGNORECASE):
+        return "Не удалось выполнить операцию в Keitaro"
+
+    return f"Не удалось выполнить операцию в Keitaro: {text}"
 
 
 def _parse_retry_after(header_value: str | None) -> float | None:
@@ -292,7 +323,7 @@ class KeitaroClient:
                 self._record_failure()
             detail = _extract_error_detail(response)
             raise KeitaroError(
-                f"Keitaro API вернул ошибку ({response.status_code}): {detail}",
+                humanize_keitaro_error_detail(detail),
                 status_code=502,
                 upstream_status=response.status_code,
             )
