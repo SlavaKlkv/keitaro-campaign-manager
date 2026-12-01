@@ -87,23 +87,50 @@ export function useStreamActions({
 
   const handleSaveStreamEdit = async (stream: StreamInfo) => {
     if (!selectedCampaignId) return;
+
+    const nextName = editStreamName.trim();
+    const nextGeos = parseGeoList(editStreamGeos);
+    const nextRedirect =
+      stream.schema !== "landings" && editStreamRedirectUrl.trim()
+        ? editStreamRedirectUrl.trim()
+        : undefined;
+    const currentCountryFilter = stream.filters.find((f) => f.name === "country");
+    const currentGeos = Array.isArray(currentCountryFilter?.payload)
+      ? currentCountryFilter.payload
+          .map((code) => String(code).trim().toUpperCase())
+          .filter(Boolean)
+      : [];
+    const nameUnchanged = nextName === stream.name;
+    const geosUnchanged =
+      nextGeos.length === currentGeos.length &&
+      nextGeos.every((code, index) => code === currentGeos[index]);
+    const redirectUnchanged =
+      nextRedirect === undefined ||
+      nextRedirect === (stream.action_payload || "");
+
+    // Без фактических правок просто закрываем форму: без тоста и без записи в журнал.
+    if (nameUnchanged && geosUnchanged && redirectUnchanged) {
+      setEditingStreamId(null);
+      return;
+    }
+
     setStreamActionBusyId(stream.id);
     setCampaignActionError(null);
     try {
       const saved = await api.updateStream(
         stream.id,
         {
-          name: editStreamName.trim(),
-          country_codes: parseGeoList(editStreamGeos),
-          redirect_url:
-            stream.schema !== "landings" && editStreamRedirectUrl.trim()
-              ? editStreamRedirectUrl.trim()
-              : undefined,
+          name: nextName,
+          country_codes: nextGeos,
+          redirect_url: nextRedirect,
         },
         revision,
       );
-      onWrittenRevision?.(saved.campaign_revision, revision);
       setEditingStreamId(null);
+      if (saved.updated === false) {
+        return;
+      }
+      onWrittenRevision?.(saved.campaign_revision, revision);
       // Success после refetch: баннер появляется, когда поток уже вернулся в UI,
       // и не сгорает вместе с промежуточным сбросом state на время загрузки.
       await fetchStreamsFromKt(selectedCampaignId);

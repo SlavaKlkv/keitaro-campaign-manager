@@ -42,6 +42,27 @@ def test_stream_crud_enable_disable(demo_api_client: TestClient) -> None:
     assert upd_geo.status_code == 200
     assert upd_geo.json()["name"] == "Geo DE+AT"
     assert upd_geo.json()["filters"][0]["payload"] == ["DE", "AT"]
+    assert upd_geo.json()["updated"] is True
+
+    logs_after_change = demo_api_client.get(f"/api/v1/logs?operation=stream.update&resource_id={sid}&limit=20&offset=0")
+    assert logs_after_change.status_code == 200
+    assert len(logs_after_change.json()) == 1
+
+    noop = demo_api_client.put(
+        f"/api/v1/streams/{sid}",
+        json={
+            "name": "Geo DE+AT",
+            "country_codes": ["DE", "AT"],
+            "redirect_url": "https://google.com",
+        },
+    )
+    assert noop.status_code == 200
+    assert noop.json()["updated"] is False
+    assert noop.json()["name"] == "Geo DE+AT"
+
+    logs_after_noop = demo_api_client.get(f"/api/v1/logs?operation=stream.update&resource_id={sid}&limit=20&offset=0")
+    assert logs_after_noop.status_code == 200
+    assert len(logs_after_noop.json()) == 1
 
     paused = demo_api_client.post(f"/api/v1/streams/{sid}/disable")
     assert paused.status_code == 200
