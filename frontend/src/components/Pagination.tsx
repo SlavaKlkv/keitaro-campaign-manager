@@ -109,6 +109,10 @@ export function Pagination({
   const from = (safePage - 1) * perPage + 1;
   const to = Math.min(totalItems, safePage * perPage);
   const items = buildPaginationItems(safePage, totalPages);
+  // Ввод номера только в стрелочном режиме; когда все цифры в ряд — только подсветка.
+  const jumpEditable = items.some(
+    (item) => item.type === "prev" || item.type === "next",
+  );
 
   const goToPage = (nextPage: number) => {
     if (
@@ -139,7 +143,7 @@ export function Pagination({
                   disabled={disabled}
                   onPageChange={goToPage}
                   current
-                  editable
+                  editable={jumpEditable}
                 />
               );
             }

@@ -25,7 +25,7 @@ function itemLabels(items: PaginationItem[]): Array<number | string> {
   });
 }
 
-function openPageJump(page = 2, totalItems = 100, perPage = 20) {
+function openPageJump(page = 8, totalItems = 150, perPage = 10) {
   const onPageChange = vi.fn();
   render(
     <Pagination
@@ -103,7 +103,7 @@ describe("buildPaginationItems", () => {
 });
 
 describe("Pagination arrows", () => {
-  it("на ≤5 страницах показывает все номера без шевронов", () => {
+  it("на ≤5 страницах показывает все номера без шевронов и без ввода", () => {
     render(
       <Pagination
         totalItems={30}
@@ -120,6 +120,30 @@ describe("Pagination arrows", () => {
     ).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Следующая страница" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /Ввести номер страницы/,
+      }),
+    ).toBeNull();
+    expect(screen.getByText("1").closest("[aria-current='page']")).toBeTruthy();
+  });
+
+  it("6+ у начала (1–5 в ряд): без поля ввода", () => {
+    render(
+      <Pagination
+        totalItems={150}
+        page={1}
+        perPage={10}
+        onPageChange={vi.fn()}
+        onPerPageChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Страница 5" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: /Ввести номер страницы/,
+      }),
     ).toBeNull();
   });
 
@@ -170,14 +194,14 @@ describe("sanitizePaginationPageInput", () => {
 
 describe("Pagination PageJump", () => {
   it("ограничивает длину ввода числом знаков totalPages", () => {
-    const { input } = openPageJump(2, 150, 10); // 15 страниц → 2 знака
+    const { input } = openPageJump(8, 150, 10); // 15 страниц → 2 знака
     expect(input.maxLength).toBe(2);
     fireEvent.change(input, { target: { value: "999" } });
     expect(input.value).toBe("99");
   });
 
   it("не даёт вводить нецифровые символы и заменяет 0", () => {
-    const { input } = openPageJump(2, 150, 10);
+    const { input } = openPageJump(8, 150, 10);
     fireEvent.change(input, { target: { value: "1a2" } });
     expect(input.value).toBe("12");
     fireEvent.change(input, { target: { value: "0" } });
@@ -221,7 +245,7 @@ describe("Pagination PageJump", () => {
   });
 
   it("не вызывает onPageChange при невалидном или пустом значении", () => {
-    const { onPageChange, input } = openPageJump(2, 100, 20);
+    const { onPageChange, input } = openPageJump(8, 150, 10);
     const reportValidity = vi
       .spyOn(input, "reportValidity")
       .mockImplementation(() => false);
