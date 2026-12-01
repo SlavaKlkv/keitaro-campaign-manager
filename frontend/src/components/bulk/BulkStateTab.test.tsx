@@ -73,4 +73,32 @@ describe("BulkStateTab", () => {
     );
     expect(onReload).toHaveBeenCalledOnce();
   });
+
+  it("на первой загрузке не показывает пустой thead", () => {
+    render(
+      <BulkStateTab
+        meta={meta}
+        campaigns={[]}
+        campaignsLoading
+        campaignsHealth={{}}
+        onReloadCampaigns={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Загрузка кампаний…")).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Кампания" })).toBeNull();
+  });
+
+  it("после загрузки пустого списка показывает empty-state без таблицы", () => {
+    render(
+      <BulkStateTab
+        meta={meta}
+        campaigns={[]}
+        campaignsLoading={false}
+        campaignsHealth={{}}
+        onReloadCampaigns={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Список кампаний пуст.")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
 });
